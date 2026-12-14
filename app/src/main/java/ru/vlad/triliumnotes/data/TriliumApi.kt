@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.data
 
+import android.os.SystemClock
 import android.util.AtomicFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -96,8 +97,14 @@ val NoteMeta.hasTextContent: Boolean
     get() = !isProtected && (type !in setOf("image", "file") || mime.startsWith("text/") ||
         mime in setOf("application/json", "application/javascript", "image/svg+xml"))
 
+val NoteMeta.isHandwriting: Boolean
+    get() = type == "code" && mime.substringBefore(';').trim().equals("application/vnd.triliumnotes.handwriting+json", ignoreCase = true)
+
 val NoteMeta.isEditable: Boolean
-    get() = !isProtected && type in setOf("text", "code", "mermaid")
+    get() = !isProtected && !isHandwriting && type in setOf("text", "code", "mermaid")
+
+val NoteMeta.isFolder: Boolean
+    get() = type == "book" || childBranchIds.isNotEmpty()
 
 val NoteMeta.canDelete: Boolean
     get() = id != "root" && !id.startsWith('_')
@@ -116,6 +123,9 @@ class TriliumApi(
 ) {
     private val client = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
     @Volatile private var active = true
+    @Volatile private var lastWriteMillis: Long? = null
+    internal val recentlyWrote: Boolean
+        get() = lastWriteMillis?.let { SystemClock.elapsedRealtime() - it < 30_000L } == true
     val serverUrl: String = baseUrl.trimEnd('/')
     private val base: HttpUrl = (baseUrl.trimEnd('/') + "/etapi/").toHttpUrl()
     private val serverRoot = (baseUrl.trimEnd('/') + "/").toHttpUrl()
@@ -145,6 +155,23 @@ class TriliumApi(
         val info = JSONObject(send("GET", endpoint("app-info")))
         if (info.optString("appVersion").isBlank()) throw IOException("Invalid Trilium app-info response")
         if (getNote("root").id != "root") throw IOException("Invalid Trilium root response")
+    }
+
+    /** Trilium's public health response carries the latest database entity-change ID.
+     * ETAPI-only proxies and older servers may omit it. In that case verify the tree normally. */
+    suspend fun databaseChangeId(): Long? = withContext(Dispatchers.IO) {
+        checkActive()
+        val url = serverRoot.newBuilder().addPathSegment("api").addPathSegment("health-check").build()
+        val request = Request.Builder().url(url).header("Cache-Control", "no-cache, no-store").build()
+        try {
+            client.newCall(request).execute().use { response ->
+                checkActive()
+                val id = response.header("trilium-max-entity-change-id")?.toLongOrNull()
+                if (response.code == 200 && id != null && id >= 0 &&
+                    org.json.JSONObject(response.peekBody(1024).string()).optString("status") == "ok") id else null
+            }
+        } catch (_: IOException) { null }
+        catch (_: org.json.JSONException) { null }
     }
 
     suspend fun getNote(noteId: String): NoteMeta =
@@ -434,6 +461,7 @@ class TriliumApi(
             }
             if (!response.isSuccessful || (expectedCode != null && response.code != expectedCode))
                 throw ApiException(response.code)
+            if (method in setOf("PUT", "PATCH", "POST", "DELETE")) lastWriteMillis = SystemClock.elapsedRealtime()
             body
         }
     }

@@ -3,6 +3,11 @@ package ru.vlad.triliumnotes.data
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.take
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -15,12 +20,15 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -52,6 +60,48 @@ class NotesRepositoryTest {
         OkHttpClient.Builder().retryOnConnectionFailure(false)
             .connectTimeout(500, TimeUnit.MILLISECONDS)
             .readTimeout(500, TimeUnit.MILLISECONDS).build())
+
+    @Test fun aSlowSyncStateCollectorStillReceivesTheCompletedEditAfterPendingReturnsToZero() = runBlocking {
+        val repository = NotesRepository(context, api())
+        repository.load("noteAAAA")
+        val observed = mutableListOf<SyncState>()
+        val resumeCollector = CompletableDeferred<Unit>()
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            repository.syncState.take(2).collect { state ->
+                observed += state
+                if (observed.size == 1) resumeCollector.await()
+            }
+        }
+        try {
+            repository.saveDraft("noteAAAA", "Original", "<p>Fast upload</p>")
+            assertEquals(0, repository.syncPending().pendingCount)
+            resumeCollector.complete(Unit)
+            withTimeout(5_000) { collector.join() }
+            assertEquals(listOf(0, 0), observed.map { it.pendingCount })
+            assertTrue(observed.last().revision > observed.first().revision)
+            assertFalse(repository.cachedNote("noteAAAA")!!.pending)
+        } finally { collector.cancel() }
+    }
+
+    @Test fun typingGateDefersOnlyItsNoteAndExpiresOnTheMonotonicDeadline() = runBlocking {
+        val repository = NotesRepository(context, api())
+        repository.load("noteAAAA")
+        repository.holdDraftSync("noteAAAA")
+        repository.saveDraft("noteAAAA", "Existing", "<p>Typed draft</p>")
+        val other = repository.create("root", "Other note", "<p>Independent upload</p>")
+
+        assertEquals(1, repository.syncPending().pendingCount)
+        assertFalse(repository.cachedNote(other.note.id)!!.pending)
+        assertEquals("<p>original</p>", fake.html)
+        repository.debounceDraftSync("noteAAAA", 1_200)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_199))
+        assertEquals(1, repository.syncPending().pendingCount)
+        assertEquals("<p>original</p>", fake.html)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1))
+
+        assertEquals(0, repository.syncPending().pendingCount)
+        assertEquals("<p>Typed draft</p>", fake.html)
+    }
 
     @Test fun newNoteCanHaveAnEmptyLocalTitleButCreationSendsANonemptyFallback() = runBlocking {
         val repository = NotesRepository(context, api())
@@ -158,6 +208,83 @@ class NotesRepositoryTest {
         assertEquals("<p>draft</p>", restarted.cachedNote(staged.note.id)?.html)
     }
 
+    @Test fun firstOpenAfterRemoteRenameLoadsTheCurrentBodyAndPersistsIt() = runBlocking {
+        val repository = NotesRepository(context, api())
+        repository.listChildren("root")
+        assertNull(repository.cachedNote("noteAAAA"))
+        fake.title = "Renamed on desktop"
+        fake.html = "<p>Edited on desktop</p>"
+
+        val opened = repository.load("noteAAAA")
+        assertEquals(fake.title, opened.note.title)
+        assertEquals(fake.html, opened.html)
+        assertEquals(opened, NotesRepository(context, api()).cachedNote("noteAAAA"))
+    }
+
+    @Test fun serverChangeBetweenPutAndConfirmationPreservesBothVersionsAfterRestart() = runBlocking {
+        val repository = NotesRepository(context, api())
+        repository.load("noteAAAA")
+        val sent = "<p>Edit on phone</p>"
+        val replacement = "<p>Next edit on desktop</p>"
+        fake.replaceAfterPut = replacement
+        repository.saveDraft("noteAAAA", "Original", sent)
+        assertEquals(setOf("noteAAAA"), repository.syncPending().conflicts)
+
+        val restarted = NotesRepository(context, api())
+        assertEquals(sent, restarted.cachedNote("noteAAAA")!!.html)
+        assertEquals(sent, restarted.saveConflictAsCopy("noteAAAA").html)
+        assertEquals(replacement, restarted.cachedNote("noteAAAA")!!.html)
+        assertEquals(replacement, fake.html)
+    }
+
+    @Test fun editTypedDuringDivergingUploadSurvivesConflictAndRestart() = runBlocking {
+        val repository = NotesRepository(context, api())
+        repository.load("noteAAAA")
+        repository.saveDraft("noteAAAA", "Original", "First phone edit")
+        fake.replaceAfterPut = "Different server version"
+        fake.afterPut = { runBlocking { repository.saveDraft("noteAAAA", "New title", "Newest phone edit") } }
+        assertEquals(setOf("noteAAAA"), repository.syncPending().conflicts)
+        val draft = NotesRepository(context, api()).cachedNote("noteAAAA")!!
+        assertEquals("New title", draft.note.title)
+        assertEquals("Newest phone edit", draft.html)
+        assertTrue(draft.conflict)
+        assertEquals("Different server version", fake.html)
+    }
+
+    @Test fun matchingTriliumBlobConfirmsUploadWithoutAnotherBodyDownload() = runBlocking {
+        val repository = NotesRepository(context, api())
+        repository.load("noteAAAA")
+        repository.saveDraft("noteAAAA", "Original", "<p>Правка 0</p>")
+        fake.afterPut = { fake.blob = "Tv2XwNYTvANjbuZOqXFR" }
+        assertEquals(0, repository.syncPending().pendingCount)
+        assertEquals(2, fake.bodyReads)
+        assertEquals(fake.blob, repository.cachedNote("noteAAAA")!!.note.blobId)
+    }
+
+    @Test fun remoteFormatChangeBeforeOrAfterUploadKeepsTheActualBodyInTheOriginal() = runBlocking {
+        for (afterUpload in listOf(false, true)) {
+            val changeFormat = {
+                fake.type = "code"
+                fake.mime = "text/plain"
+                fake.html = "Converted on desktop"
+            }
+            fake.type = "text"
+            fake.mime = "text/html"
+            fake.html = "<p>Original</p>"
+            val repository = NotesRepository(context, api())
+            repository.load("noteAAAA")
+            repository.saveDraft("noteAAAA", "Original", "<p>Phone edit</p>")
+            if (afterUpload) fake.afterPut = changeFormat else changeFormat()
+            assertEquals(setOf("noteAAAA"), repository.syncPending().conflicts)
+
+            val restarted = NotesRepository(context, api())
+            assertEquals("<p>Phone edit</p>", restarted.saveConflictAsCopy("noteAAAA").html)
+            val original = restarted.cachedNote("noteAAAA")!!
+            assertEquals("code", original.note.type)
+            assertEquals("Converted on desktop", original.html)
+        }
+    }
+
     @Test fun treeAndSearchRefreshCannotChangeCachedEditBaseline() = runBlocking {
         val repository = NotesRepository(context, api())
         repository.load("noteAAAA")
@@ -249,6 +376,10 @@ class NotesRepositoryTest {
         @Volatile var mime = "text/html"
         @Volatile var noteUnavailable = false
         @Volatile var html = "<p>original</p>"
+        @Volatile var replaceAfterPut: String? = null
+        @Volatile var afterPut: (() -> Unit)? = null
+        @Volatile var blob = "blob1234"
+        @Volatile var bodyReads = 0
         @Volatile var dropFirstCreateResponse = false
         @Volatile var createRequests = 0
         @Volatile var createIncludedBranchId = false
@@ -292,8 +423,10 @@ class NotesRepositoryTest {
             if (id == "noteAAAA" && noteUnavailable) return response(403)
             val found = id == "noteAAAA" || id in created
             if (!found) return response(404)
-            if (method == "GET" && path.endsWith("/content"))
+            if (method == "GET" && path.endsWith("/content")) {
+                bodyReads++
                 return response(200, if (id == "noteAAAA") html else created.getValue(id).html)
+            }
             if (method == "GET") {
                 val note = created[id]
                 return response(200, meta(id, note?.title ?: title, note?.parentId ?: "root")
@@ -301,7 +434,9 @@ class NotesRepositoryTest {
                     .put("mime", if (id == "noteAAAA") mime else note?.mime ?: "text/html"))
             }
             if (id == "noteAAAA" && method == "PUT" && path.endsWith("/content")) {
-                html = request.body.readUtf8()
+                val sent = request.body.readUtf8()
+                html = replaceAfterPut ?: sent
+                afterPut?.invoke()
                 return response(204)
             }
             if (id in created && method == "PUT" && path.endsWith("/content")) {
@@ -325,7 +460,7 @@ class NotesRepositoryTest {
         private fun meta(id: String, title: String, parent: String) = JSONObject()
             .put("noteId", id).put("title", title).put("type", "text")
             .put("mime", "text/html").put("isProtected", false)
-            .put("blobId", "blob1234").put("utcDateModified", "2026-09-18 10:00:00.000Z")
+            .put("blobId", blob).put("utcDateModified", "2026-09-18 10:00:00.000Z")
             .put("parentNoteIds", JSONArray().put(parent)).put("childBranchIds", JSONArray())
 
         private fun response(code: Int, body: Any? = null): MockResponse = MockResponse()

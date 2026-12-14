@@ -1,6 +1,6 @@
 # Проверки и релизы
 
-[build.yml](../.github/workflows/build.yml) проверяет изменения в `master`, pull request и ручные запуски: JVM-тесты, Android lint и debug APK. Подпись и доступ к Trilium не нужны; артефакт хранится семь дней.
+[build.yml](../.github/workflows/build.yml) проверяет изменения в `master`, pull request и ручные запуски: JVM-тесты, Android lint, debug APK и тесты библиотеки в droidsim. [Локальный запуск и границы покрытия](../CONTRIBUTING.md#быстрые-проверки-android). Подпись и доступ к Trilium не нужны; артефакт хранится семь дней.
 
 [release.yml](../.github/workflows/release.yml) принимает только стабильные теги `vMAJOR.MINOR.PATCH`. Тег должен точно совпадать с `versionName` и указывать на коммит из истории `master`. Перед новым релизом обновите `versionName` и увеличьте `versionCode` в `app/build.gradle.kts`.
 

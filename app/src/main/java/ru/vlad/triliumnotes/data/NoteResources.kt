@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
 
 data class ResourceContent(val mimeType: String, val bytes: ByteArray)
-data class CachedAttachment(val file: File, val mimeType: String, val name: String)
+data class CachedAttachment(val file: File, val mimeType: String, val name: String, val version: String? = null)
 
 internal data class ResourceTarget(val id: String, val attachment: Boolean) {
     val cacheKey: String get() = (if (attachment) "attachment_" else "note_") + id
@@ -108,8 +108,20 @@ class NoteResources(
     }
 
     suspend fun prefetchAttachment(attachment: AttachmentMeta, owner: NoteMeta) {
-        val version = attachment.blobId ?: listOf(owner.blobId.orEmpty(), owner.modifiedAt.orEmpty()).joinToString(":")
-        read(ResourceTarget(attachment.id, true), version, allowStaleOnError = false) { Unit }
+        read(ResourceTarget(attachment.id, true), attachmentVersion(attachment, owner), allowStaleOnError = false) { Unit }
+    }
+
+    private fun attachmentVersion(attachment: AttachmentMeta, owner: NoteMeta) =
+        attachment.blobId ?: listOf(owner.blobId.orEmpty(), owner.modifiedAt.orEmpty()).joinToString(":")
+
+    suspend fun handwritingPreview(note: NoteMeta, catalog: List<AttachmentMeta>, cacheOnly: Boolean = false): CachedAttachment? {
+        require(note.isHandwriting && !note.isProtected)
+        val preview = catalog.firstOrNull { it.ownerId == note.id && it.role == "image" &&
+            it.title == "handwriting-export.svg" && it.mime == "image/svg+xml" } ?: return null
+        return read(ResourceTarget(preview.id, true), attachmentVersion(preview, note), cacheOnly = cacheOnly) {
+            CachedAttachment(it.file, preview.mime, preview.title,
+                File(directory, "attachment_${preview.id}.version").takeIf { version -> version.isFile }?.readText())
+        }
     }
 
     /** Preserve the confirmed upload locally without downloading our own bytes again. */
@@ -230,12 +242,16 @@ class NoteResources(
     }
 
     private suspend fun <T> read(target: ResourceTarget, version: String? = null, allowStaleOnError: Boolean = true,
-        consume: suspend (BinaryFile) -> T): T = withContext(Dispatchers.IO) {
+        cacheOnly: Boolean = false, consume: suspend (BinaryFile) -> T): T = withContext(Dispatchers.IO) {
         resourceLocks.getOrPut(target.cacheKey) { Mutex() }.withLock {
             val file = File(directory, "${target.cacheKey}.data")
             val mimeFile = File(directory, "${target.cacheKey}.mime")
             val versionFile = File(directory, "${target.cacheKey}.version")
             val cached = file.isFile && mimeFile.isFile
+            if (cacheOnly) {
+                if (!cached) throw IOException("Resource is unavailable offline")
+                return@withLock consume(BinaryFile(file, mimeFile.readText()))
+            }
             val sameVersion = version == null || (versionFile.isFile && versionFile.readText() == version)
             if (cached && sameVersion && ((allowStaleOnError && version == null) ||
                     version != null || System.currentTimeMillis() - file.lastModified() < 300_000)) {

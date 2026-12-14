@@ -166,4 +166,7 @@
     <string name="language">Language</string>
     <string name="language_russian">Русский</string>
     <string name="language_english">English</string>
+    <string name="kind_handwriting">Handwriting note</string>
+    <string name="handwriting_no_preview">This note has no preview yet. Open it in Trilium to generate one.</string>
+    <string name="handwriting_load_error">The handwriting preview could not be loaded.</string>
 </resources>

@@ -342,17 +342,46 @@ class LibraryScreenTest {
             }
         }
         compose.onNodeWithText("Скачивание для офлайна: 0/12").assertIsDisplayed()
+        compose.onNodeWithTag("sync-status-progress", useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle { offline = offline.copy(completed = 12) }
-        compose.onNodeWithText("Скачивание вложений…").assertIsDisplayed()
+        compose.onNodeWithText("Скачивание ресурсов…").assertIsDisplayed()
         compose.runOnIdle { offline = offline.copy(available = true, completed = 0) }
         compose.onNodeWithTag("offline-progress").assertDoesNotExist()
-        compose.onNodeWithTag("sync-status").assertContentDescriptionEquals("Состояние синхронизации. Обновление заметок")
+        compose.onNodeWithTag("sync-status").assertContentDescriptionEquals("Состояние синхронизации. Доступно офлайн")
+        compose.onNodeWithTag("sync-status-progress", useUnmergedTree = true).assertDoesNotExist()
         compose.runOnIdle { offline = offline.copy(completed = 7) }
         compose.onNodeWithText("Скачивание для офлайна: 7/12").assertDoesNotExist()
         compose.onNodeWithText("Обновление заметок…").assertDoesNotExist()
+        compose.onNodeWithTag("sync-status").performClick()
+        compose.onNodeWithText("Обновление офлайн-копии…").assertIsDisplayed()
+        compose.onNodeWithText("Обновить").assertIsNotEnabled()
+        compose.onNodeWithText("Закрыть").performClick()
         compose.runOnIdle { offline = offline.copy(isRunning = false) }
         compose.onNodeWithTag("sync-status").assertContentDescriptionEquals("Состояние синхронизации. Доступно офлайн")
         compose.onNodeWithText("Офлайн-копия готова").assertDoesNotExist()
+    }
+
+    @Test fun backgroundOfflineRefreshKeepsPendingChangesAndSendErrorsVisible() {
+        var sync by mutableStateOf(SyncState(pendingCount = 2))
+        compose.setContent {
+            NotesTheme {
+                LibraryScreen(NotesScreenState(loading = false), sync, onBack = {}, onSearch = {},
+                    onRefresh = {}, onSync = {}, onCreate = {}, onOpen = {}, onFolder = {},
+                    onOpenFolderContent = {}, offline = OfflineState(isRunning = true, available = true))
+            }
+        }
+        compose.onNodeWithTag("sync-status").assertContentDescriptionEquals("Состояние синхронизации. Не отправлено: 2")
+        compose.onNodeWithTag("sync-status-progress", useUnmergedTree = true).assertDoesNotExist()
+        compose.runOnIdle { sync = sync.copy(isSyncing = true) }
+        compose.onNodeWithTag("sync-status").assertContentDescriptionEquals("Состояние синхронизации. Отправка изменений: 2")
+        compose.onNodeWithTag("sync-status-progress", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { sync = sync.copy(isSyncing = false, error = "Синтетическая ошибка отправки") }
+        compose.onNodeWithTag("sync-status").assertContentDescriptionEquals("Состояние синхронизации. Ошибка синхронизации")
+        compose.onNodeWithTag("sync-status-progress", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("sync-status").performClick()
+        compose.onNodeWithText("Синтетическая ошибка отправки").assertIsDisplayed()
+        compose.onNodeWithText("Ожидают отправки: 2").assertIsDisplayed()
+        compose.onNodeWithText("Обновление офлайн-копии…").assertIsDisplayed()
     }
 
     @Test fun failedSearchOffersCurrentViewRetryAndReset() {

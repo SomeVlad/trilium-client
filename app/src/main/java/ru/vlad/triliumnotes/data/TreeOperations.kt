@@ -170,10 +170,18 @@ internal fun JSONArray?.strings(): List<String> = if (this == null) emptyList() 
 
 internal class TreeOperationException(val resource: Int) : IOException("Tree operation needs attention")
 
+/** PDF annotations store an attachment ID in a label, rather than in a relation. */
+internal fun remapCopyAttributeValue(attribute: NoteAttribute, noteIds: Map<String, String>, attachmentIds: Map<String, String>): String =
+    when {
+        attribute.type == "relation" -> noteIds[attribute.value] ?: attribute.value
+        attribute.type == "label" && attribute.name == "annotatedAttachment" -> attachmentIds[attribute.value] ?: attribute.value
+        else -> attribute.value
+    }
+
 /** Native structured note references use named JSON fields rather than HTML links. */
-internal fun remapCopyContent(body: String, ids: Map<String, String>, type: String, serverUrl: String): String {
+internal fun remapCopyContent(body: String, ids: Map<String, String>, note: NoteMeta, serverUrl: String): String {
     val urls = remapTreeReferences(body, ids, serverUrl)
-    if (type !in setOf("relationMap", "noteMap", "canvas", "geoMap", "mindMap", "search")) return urls
+    if (!note.isHandwriting && note.type !in setOf("relationMap", "noteMap", "canvas", "geoMap", "mindMap", "search")) return urls
     val fields = Regex("(\"(?:noteId|sourceNoteId|targetNoteId|parentNoteId|attachmentId|notePath)\"\\s*:\\s*)\"((?:\\\\.|[^\"\\\\])*)\"")
     return fields.replace(urls) { match ->
         val value = runCatching { JSONObject("{\"value\":\"${match.groupValues[2]}\"}").getString("value") }.getOrNull()

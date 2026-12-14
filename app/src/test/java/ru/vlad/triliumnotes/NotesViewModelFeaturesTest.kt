@@ -310,6 +310,103 @@ class NotesViewModelFeaturesTest {
         assertTrue(model.collectionNotes().isEmpty())
     }
 
+    @Test fun legacyRecentFoldersDisappearOfflineWithoutClearingHistoryOrFavorites() {
+        remote.notes["childAAA"] = FeatureServer.Note("Child", parent = BETA)
+        runBlocking {
+            services.repository.listChildren(BETA)
+            services.repository.listChildren("root")
+            services.libraryPreferences.opened(BETA)
+            services.libraryPreferences.opened(FOLDER)
+            services.libraryPreferences.opened(ALPHA)
+            services.libraryPreferences.toggleFavorite(FOLDER)
+            services.libraryPreferences.toggleFavorite(BETA)
+        }
+        models.clear()
+        shadowOf(Looper.getMainLooper()).idle()
+        // Reproduce an older cache: loaded body metadata still says "leaf", while
+        // its own children and a second branch already know that it is a folder.
+        val cache = File(serviceContext.filesDir, "trilium-cache.json")
+        val json = JSONObject(cache.readText())
+        json.getJSONObject("notes").getJSONObject(BETA).getJSONObject("meta").put("childBranchIds", JSONArray())
+        val branches = json.getJSONObject("children")
+        val rootRows = branches.getJSONArray("root")
+        val betaRow = (0 until rootRows.length()).map { rootRows.getJSONObject(it) }
+            .single { it.getJSONObject("note").getString("noteId") == BETA }
+        branches.getJSONArray(FOLDER).put(JSONObject(betaRow.toString()).put("branchId", "cloneBeta"))
+        cache.writeText(json.toString())
+        remote.online = false
+        installModel()
+
+        val recent = listOf(ALPHA, FOLDER, BETA)
+        assertEquals(recent, model.libraryPreferences.value.recent)
+        assertTrue(services.repository.cachedMeta(BETA)!!.childBranchIds.isEmpty())
+        model.selectSection(LibrarySection.RECENT)
+        assertEquals(listOf(ALPHA), model.collectionNotes().map { it.id })
+        model.open(services.repository.cachedMeta(BETA)!!)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(recent, model.libraryPreferences.value.recent)
+        model.selectSection(LibrarySection.FAVORITES)
+        assertEquals(setOf(FOLDER, BETA), model.collectionNotes().map { it.id }.toSet())
+
+        // A confirmed empty child list supersedes even the old cloned branch row.
+        remote.notes.remove("childAAA")
+        remote.online = true
+        runBlocking { services.repository.listChildren(BETA) }
+        assertTrue(services.repository.cachedMeta(BETA)!!.childBranchIds.isEmpty())
+        model.selectSection(LibrarySection.RECENT)
+        assertEquals(listOf(ALPHA, BETA), model.collectionNotes().map { it.id })
+        model.open(services.repository.cachedMeta(BETA)!!)
+        await { model.libraryPreferences.value.recent.firstOrNull() == BETA }
+        remote.online = false
+        installModel()
+        model.selectSection(LibrarySection.RECENT)
+        assertEquals(listOf(BETA, ALPHA), model.collectionNotes().map { it.id })
+        assertEquals(setOf(FOLDER, BETA), model.libraryPreferences.value.favorites)
+    }
+
+    @Test fun enteringFoldersAndOpeningTheirContentsNeverRecordsThemAsRecent() {
+        remote.notes["childAAA"] = FeatureServer.Note("Child", parent = BETA)
+        runBlocking { services.repository.listChildren("root") }
+        for (id in listOf(FOLDER, BETA)) {
+            model.enterFolder(services.repository.cachedMeta(id)!!)
+            await { !model.state.value.loading && model.state.value.folders.last().id == id }
+            model.openCurrentFolder()
+            await { model.state.value.document?.note?.id == id }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(model.libraryPreferences.value.recent.isEmpty())
+            model.back()
+            model.back()
+            await { !model.state.value.loading && model.state.value.folders.size == 1 }
+        }
+    }
+
+    @Test fun viewedNotesAndFilesAreRecordedOnceAndMetadataDiscoveryRemovesNewFolders() {
+        val fileId = "fileAAAA"
+        remote.notes[fileId] = FeatureServer.Note("Viewed file.pdf", "file", "application/pdf", "%PDF-fixture")
+        model.open(services.repository.cachedMeta(ALPHA)!!)
+        await { model.libraryPreferences.value.recent == listOf(ALPHA) }
+        model.openById(fileId)
+        await { model.state.value.document?.note?.id == fileId &&
+            model.libraryPreferences.value.recent == listOf(fileId, ALPHA) }
+        model.open(services.repository.cachedMeta(ALPHA)!!)
+        await { model.libraryPreferences.value.recent == listOf(ALPHA, fileId) }
+        model.toggleFavorite(ALPHA)
+        await { ALPHA in model.libraryPreferences.value.favorites }
+        val baseline = services.repository.cachedNote(ALPHA)!!
+        remote.notes["childAAA"] = FeatureServer.Note("New child", parent = ALPHA)
+        remote.notes.getValue(ALPHA).body = "<p>New remote body must not replace the edit baseline</p>"
+
+        runBlocking { services.repository.listChildren("root") }
+
+        assertEquals(baseline.html, services.repository.cachedNote(ALPHA)!!.html)
+        assertTrue(services.repository.cachedMeta(ALPHA)!!.childBranchIds.isNotEmpty())
+        model.selectSection(LibrarySection.RECENT)
+        assertEquals(listOf(fileId), model.collectionNotes().map { it.id })
+        model.selectSection(LibrarySection.FAVORITES)
+        assertEquals(listOf(ALPHA), model.collectionNotes().map { it.id })
+        assertEquals(listOf(ALPHA, fileId), model.libraryPreferences.value.recent)
+    }
+
     @Test fun pinIsLocalSurvivesRecreationAndDoesNotChangeFavoritesOrCreateFolderRows() {
         // Compare the same durable-cache lifecycle on both sides of the pin operation.
         // The fixture initially contains live API metadata, before its first cache round trip.

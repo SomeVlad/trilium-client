@@ -30,7 +30,7 @@ private fun guardCanvasImage(items: List<AttachmentMeta>, attachmentId: String) 
 class AttachmentManager(private val context: Context, private val api: TriliumApi, private val repository: NotesRepository) {
     private val file = AtomicFile(File(context.filesDir, "attachment-manager.json"))
     private val mutex = Mutex()
-    private val syncMutex = Mutex()
+    private val syncMutex = repository.attachmentReplay
     private val catalog = mutableMapOf<String, List<AttachmentMeta>>()
     private val pending = linkedMapOf<String, Operation>()
     // Superseded permanent deletions remain recoverable metadata, outside the runnable queue.
@@ -39,7 +39,8 @@ class AttachmentManager(private val context: Context, private val api: TriliumAp
     private val mutableState = MutableStateFlow(AttachmentManagerState())
     val state = mutableState.asStateFlow()
     @Volatile var syncGate: (suspend (suspend () -> Unit) -> Unit)? = null
-    private data class Operation(val noteId: String, val attachmentId: String, val title: String?)
+    private data class Operation(val noteId: String, val attachmentId: String, val title: String?,
+        val generation: Int, val blobId: String?)
 
     init {
         try {
@@ -70,24 +71,29 @@ class AttachmentManager(private val context: Context, private val api: TriliumAp
     private fun storageMessage(): String? = if (storageError)
         AppLanguage.get(context, R.string.editor_attachment_storage_error) else null
 
-    suspend fun list(noteId: String): List<AttachmentMeta> = withContext(Dispatchers.IO) {
-        require(!repository.isHidden(noteId) && !repository.isDeleted(noteId))
-        try {
-            val remote = api.getAttachments(noteId)
-            require(remote.all { it.ownerId == noteId })
-            repository.rememberAttachments(noteId, remote)
-            mutex.withLock { catalog[noteId] = remote; if (!storageError) save() }
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) {
-            mutex.withLock {
-                if (noteId !in catalog) {
-                    val syncedCatalog = repository.cachedAttachments(noteId) ?: throw error
-                    catalog[noteId] = syncedCatalog
-                    if (!storageError) save()
+    suspend fun list(noteId: String): List<AttachmentMeta> = withCatalog(noteId) { it }
+
+    /** The viewer consumes bytes before releasing the same owner lock used by the worker. */
+    suspend fun <T> withCatalog(noteId: String, consume: suspend (List<AttachmentMeta>) -> T): T = withContext(Dispatchers.IO) {
+        repository.withAttachmentRead(noteId) {
+            require(!repository.isHidden(noteId) && !repository.isDeleted(noteId))
+            try {
+                val remote = api.getAttachments(noteId)
+                require(remote.all { it.ownerId == noteId })
+                repository.rememberAttachments(noteId, remote)
+                mutex.withLock { catalog[noteId] = remote; if (!storageError) save() }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                mutex.withLock {
+                    val syncedCatalog = repository.cachedAttachments(noteId)
+                    if (syncedCatalog != null && syncedCatalog != catalog[noteId]) {
+                        catalog[noteId] = syncedCatalog
+                        if (!storageError) save()
+                    } else if (noteId !in catalog) throw error
                 }
             }
+            consume(mutex.withLock { overlay(noteId) })
         }
-        mutex.withLock { overlay(noteId) }
     }
 
     suspend fun rename(noteId: String, attachmentId: String, title: String) = enqueue(noteId, attachmentId, uploadTitle(title))
@@ -99,11 +105,11 @@ class AttachmentManager(private val context: Context, private val api: TriliumAp
             validate(noteId, attachmentId)
             require(repository.cachedNote(noteId)?.let { it.note.isEditable && !it.conflict } == true)
             mutex.withLock {
-                require(catalog[noteId].orEmpty().any { it.id == attachmentId && it.ownerId == noteId })
+                val original = catalog[noteId].orEmpty().single { it.id == attachmentId && it.ownerId == noteId }
                 // Canvas files address imported images by their title, outside HTML references.
                 guardCanvasImage(catalog[noteId].orEmpty() + repository.cachedAttachments(noteId).orEmpty(), attachmentId)
                 val previous = pending[attachmentId]
-                pending[attachmentId] = Operation(noteId, attachmentId, title)
+                pending[attachmentId] = Operation(noteId, attachmentId, title, repository.attachmentGeneration(noteId), original.blobId)
                 try { save() } catch (error: Throwable) {
                     if (previous == null) pending.remove(attachmentId) else pending[attachmentId] = previous
                     throw error
@@ -126,6 +132,10 @@ class AttachmentManager(private val context: Context, private val api: TriliumAp
                 for (op in operations) {
                     if (repository.isRecoverablyDeleted(op.noteId)) continue
                     try {
+                        if (op.generation != repository.attachmentGeneration(op.noteId)) {
+                            retain(op)
+                            continue
+                        }
                         val replay: suspend () -> Unit = replay@{
                             if (repository.isRecoverablyDeleted(op.noteId)) return@replay
                             if (repository.isDeleted(op.noteId)) { retain(op); return@replay }
@@ -135,10 +145,20 @@ class AttachmentManager(private val context: Context, private val api: TriliumAp
                             if (document.conflict) return@replay
                             // An offline operation may predate a canvas added by another client.
                             // Check before editing/syncing references as well as binary metadata.
-                            val beforeEdit = api.getAttachments(op.noteId)
-                            require(beforeEdit.all { it.ownerId == op.noteId })
-                            repository.rememberAttachments(op.noteId, beforeEdit)
+                            val beforeEdit = repository.refreshAttachments(op.noteId)
                             guardCanvasImage(beforeEdit, op.attachmentId)
+                            val currentFile = beforeEdit.firstOrNull { it.id == op.attachmentId }
+                            if (op.title == null && currentFile != null && op.blobId != null && op.blobId != currentFile.blobId) {
+                                retain(op)
+                                return@replay
+                            }
+                            // If a server refresh brought back the reference, an old queued
+                            // deletion must not rewrite a fresh document a second time.
+                            if (op.title == null && !document.pending &&
+                                rewriteAttachmentReferences(document.html, op.attachmentId, null, document.note.mime.contains("markdown", true)) != document.html) {
+                                retain(op)
+                                return@replay
+                            }
                             repository.rewriteAttachmentReferences(op.noteId, op.attachmentId, op.title)
                             repository.syncPending()
                             if (repository.hasPendingEdits(op.noteId)) return@replay
@@ -146,19 +166,27 @@ class AttachmentManager(private val context: Context, private val api: TriliumAp
                             if (op.title == null && containsAttachmentReference(synced.html, op.attachmentId,
                                     synced.note.mime.contains("markdown", true)))
                                 throw IOException("Attachment still has references in the owner note")
-                            val remoteCatalog = api.getAttachments(op.noteId)
-                            require(remoteCatalog.all { it.ownerId == op.noteId })
-                            repository.rememberAttachments(op.noteId, remoteCatalog)
+                            val remoteCatalog = repository.refreshAttachments(op.noteId)
                             guardCanvasImage(remoteCatalog, op.attachmentId)
                             val remote = remoteCatalog.firstOrNull { it.id == op.attachmentId }
                             if (remote != null) {
                                 require(remote.ownerId == op.noteId)
-                                if (op.title == null) api.etapiRequest("DELETE", listOf("attachments", op.attachmentId))
-                                else api.patchAttachmentTitle(op.attachmentId, op.title)
+                                if (op.title == null) {
+                                    if (op.blobId != null && op.blobId != remote.blobId) {
+                                        retain(op)
+                                        return@replay
+                                    }
+                                    val owner = api.getNote(op.noteId)
+                                    if (!owner.isEditable || owner.mime != synced.note.mime ||
+                                        containsAttachmentReference(api.getContent(op.noteId), op.attachmentId,
+                                            owner.mime.contains("markdown", true))) {
+                                        retain(op)
+                                        return@replay
+                                    }
+                                    api.etapiRequest("DELETE", listOf("attachments", op.attachmentId))
+                                } else api.patchAttachmentTitle(op.attachmentId, op.title)
                             } else if (op.title != null) throw IOException("Attachment is missing")
-                            val confirmed = api.getAttachments(op.noteId)
-                            require(confirmed.all { it.ownerId == op.noteId })
-                            repository.rememberAttachments(op.noteId, confirmed)
+                            val confirmed = repository.refreshAttachments(op.noteId)
                             mutex.withLock {
                                 if (pending[op.attachmentId] == op) {
                                     val oldCatalog = catalog[op.noteId]
@@ -204,7 +232,7 @@ class AttachmentManager(private val context: Context, private val api: TriliumAp
     suspend fun pendingCount(): Int = mutex.withLock { activeCount() }
 
     private fun overlay(noteId: String): List<AttachmentMeta> = catalog[noteId].orEmpty().mapNotNull { item ->
-        val operation = pending[item.id]
+        val operation = pending[item.id]?.takeIf { it.generation == repository.attachmentGeneration(noteId) }
         if (operation == null) item else operation.title?.let { item.copy(title = it) }
     }.sortedWith(compareBy<AttachmentMeta> { it.position }.thenBy { it.title.lowercase() })
 
@@ -216,14 +244,15 @@ class AttachmentManager(private val context: Context, private val api: TriliumAp
         if (array == null) return
         for (i in 0 until array.length()) {
             val json = array.getJSONObject(i)
-            val op = Operation(json.getString("noteId"), json.getString("id"), if (json.isNull("title")) null else json.getString("title"))
+            val op = Operation(json.getString("noteId"), json.getString("id"), if (json.isNull("title")) null else json.getString("title"), json.optInt("generation"),
+                json.optString("blobId").takeIf { it.isNotBlank() && it != "null" })
             validate(op.noteId, op.attachmentId)
             destination[op.attachmentId] = op
         }
     }
 
     private fun operationsJson(operations: Collection<Operation>) = JSONArray(operations.map {
-        JSONObject().put("noteId", it.noteId).put("id", it.attachmentId).put("title", it.title ?: JSONObject.NULL)
+        JSONObject().put("noteId", it.noteId).put("id", it.attachmentId).put("title", it.title ?: JSONObject.NULL).put("generation", it.generation).put("blobId", it.blobId)
     })
 
     private fun save() {

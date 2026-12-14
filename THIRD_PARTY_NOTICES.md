@@ -12,7 +12,7 @@ Original trilium-client code is GPL-3.0-or-later. Third-party notices are preser
 | Kotlin and kotlinx.coroutines | Apache-2.0 | [Kotlin](https://github.com/JetBrains/kotlin), [coroutines](https://github.com/Kotlin/kotlinx.coroutines) |
 | OkHttp and Okio | Apache-2.0 | [OkHttp](https://github.com/square/okhttp), [Okio](https://github.com/square/okio) |
 | jsoup | MIT | [Source and license](https://github.com/jhy/jsoup) |
-| commonmark-java | BSD-2-Clause | [Source and license](https://github.com/commonmark/commonmark-java) |
+| commonmark-java, GFM tables, task list items and strikethrough extensions | BSD-2-Clause | [Source and license](https://github.com/commonmark/commonmark-java) |
 | Gradle wrapper | Apache-2.0 | [Source and license](https://github.com/gradle/gradle) |
 
 The CKEditor distribution also includes third-party components under MIT and ISC terms, listed in its bundled [LICENSE.md](app/src/main/assets/editor/vendor/LICENSE.md). The full copyright and license notices of its locked production dependency closure are retained in [THIRD_PARTY_LICENSES.txt](app/src/main/assets/editor/vendor/THIRD_PARTY_LICENSES.txt). This includes transitive modules, and some modules not present after bundling. The OkHttp public suffix resource retains its upstream notice inside the library.

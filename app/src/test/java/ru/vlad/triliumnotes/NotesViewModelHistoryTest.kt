@@ -130,12 +130,16 @@ class NotesViewModelHistoryTest {
         val title = "Несинхронизированный заголовок & «цитаты»"
         val html = "<p class='keep'>A&nbsp;B &amp; C<br></p>\n<!-- exact current source -->"
         events.clear()
-        model.editTitle(NOTE, title)
-        model.editHtml(NOTE, html)
-        assertTrue(model.state.value.localWritePending)
-
-        // Start immediately, while the conflated local write channel still owns the draft.
-        model.restoreRevision(preview)
+        val field = NotesRepository::class.java.getDeclaredField("stateMutex").apply { isAccessible = true }
+        val disk = field.get(services.repository) as kotlinx.coroutines.sync.Mutex
+        runBlocking { disk.lock() }
+        try {
+            model.editTitle(NOTE, title)
+            model.editHtml(NOTE, html)
+            assertTrue(model.state.value.localWritePending)
+            // Start the restore while the final draft is still waiting for disk.
+            model.restoreRevision(preview)
+        } finally { disk.unlock() }
 
         await { model.historyState.value == null && !model.state.value.operationBusy }
         assertEquals(HISTORICAL_TITLE, remoteTitle)
@@ -180,6 +184,29 @@ class NotesViewModelHistoryTest {
         assertTrue(snapshots.isEmpty())
         assertFalse(events.any { it.method == "PUT" && it.body == HISTORICAL_HTML })
         assertFalse(events.any { it.method == "PATCH" && JSONObject(it.body).optString("title") == HISTORICAL_TITLE })
+    }
+
+    @Test fun saveCurrentVersionFlushesTheLatestDraftBeforeTakingSnapshot() {
+        loadPreview()
+        val title = "Current unsent snapshot title"
+        val html = "<p>Current&nbsp;unsent snapshot body &amp; source</p>"
+        events.clear()
+        model.editTitle(NOTE, title)
+        model.editHtml(NOTE, html)
+        assertTrue(model.state.value.localWritePending)
+
+        model.saveCurrentVersion()
+
+        await { !model.state.value.operationBusy && model.historyState.value?.working == false &&
+            model.historyState.value?.preview == null }
+        val snapshot = snapshots.single()
+        assertEquals(title, snapshot.title)
+        assertEquals(html, snapshot.html)
+        assertEquals(title, model.state.value.document?.note?.title)
+        assertEquals(html, model.state.value.document?.html)
+        assertFalse(model.state.value.document!!.pending)
+        assertEquals(listOf("PUT", "PATCH", "POST"),
+            events.filter { it.method in setOf("PUT", "PATCH", "POST") }.map { it.method })
     }
 
     @Test fun conflictingRemoteChangeBlocksSnapshotAndKeepsBothCurrentVersions() {

@@ -38,6 +38,72 @@ class NoteResourcesTest {
 
     @After fun stop() { server.shutdown(); directory.deleteRecursively() }
 
+    @Test fun handwritingPreviewRequiresItsOwnImageRoleExactTitleAndSvgMime() = runBlocking {
+        val resources = NoteResources(context, api)
+        val note = NoteMeta("ownerAAAA", "Handwriting", "code", "application/vnd.triliumnotes.handwriting+json",
+            false, "ownerBlob", "v1", emptyList())
+        val preview = AttachmentMeta("attachAAAA", note.id, "image", "image/svg+xml", "handwriting-export.svg", 0, "svgBlob")
+        val rejected = listOf(
+            preview.copy(ownerId = "otherOwner"),
+            preview.copy(role = "file"),
+            preview.copy(title = "other.svg"),
+            preview.copy(mime = "image/png"),
+        )
+        assertNull(resources.handwritingPreview(note, emptyList()))
+        rejected.forEach { assertNull(resources.handwritingPreview(note, listOf(it))) }
+        assertEquals("Unknown attachments must not be downloaded", 0, server.requestCount)
+
+        val svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0L8 8\"/></svg>"
+        server.enqueue(MockResponse().setHeader("Content-Type", "image/svg+xml").setBody(svg))
+        val actual = requireNotNull(resources.handwritingPreview(note, rejected + preview))
+        assertEquals(svg, actual.file.readText())
+        assertEquals("image/svg+xml", actual.mimeType)
+        assertEquals("handwriting-export.svg", actual.name)
+        assertEquals("svgBlob", actual.version)
+        assertEquals("/etapi/attachments/attachAAAA/content", server.takeRequest().path)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun prefetchedHandwritingPreviewSurvivesRestartOfflineWithoutNetwork() = runBlocking {
+        val note = NoteMeta("ownerAAAA", "Handwriting", "code", "application/vnd.triliumnotes.handwriting+json",
+            false, "ownerBlob", "v1", emptyList())
+        val preview = AttachmentMeta("attachAAAA", note.id, "image", "image/svg+xml", "handwriting-export.svg", 0, "svgBlob")
+        val svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>Saved handwriting</text></svg>"
+        server.enqueue(MockResponse().setHeader("Content-Type", "image/svg+xml").setBody(svg))
+        NoteResources(context, api).prefetchAttachment(preview, note)
+        assertTrue(File(directory, "note-resources/attachment_attachAAAA.data")
+            .setLastModified(System.currentTimeMillis() - 3_600_000))
+        var attempts = 0
+        val disconnected = OkHttpClient.Builder().addInterceptor {
+            attempts++
+            throw java.io.IOException("Synthetic offline")
+        }.build()
+        val offlineApi = TriliumApi("https://notes.example", "private-test-token", disconnected)
+        val restarted = NoteResources(context, offlineApi)
+        val cached = requireNotNull(restarted.handwritingPreview(note.copy(blobId = "newOwnerBlob"), listOf(preview)))
+        assertEquals(svg, cached.file.readText())
+        assertEquals("image/svg+xml", cached.mimeType)
+        assertEquals("handwriting-export.svg", cached.name)
+        assertEquals("svgBlob", cached.version)
+        assertEquals("An unchanged attachment remains available after its owner changes", 0, attempts)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun handwritingPreviewRejectsProtectedAndUnknownNoteKindsBeforeCacheAccess() = runBlocking {
+        val note = NoteMeta("ownerAAAA", "Handwriting", "code", "application/vnd.triliumnotes.handwriting+json",
+            false, "ownerBlob", "v1", emptyList())
+        val preview = AttachmentMeta("attachAAAA", note.id, "image", "image/svg+xml", "handwriting-export.svg", 0, "svgBlob")
+        val source = File(directory, "uploaded-preview.svg").apply { writeText("<svg/>") }
+        val resources = NoteResources(context, api)
+        resources.cacheUploadedAttachment(preview, source)
+        for (unsupported in listOf(note.copy(isProtected = true), note.copy(type = "text"),
+            note.copy(mime = "application/vnd.unknown+json"))) {
+            val error = runCatching { resources.handwritingPreview(unsupported, listOf(preview)) }.exceptionOrNull()
+            assertTrue("Protected or unknown notes must reject access even with cached preview", error is IllegalArgumentException)
+        }
+        assertEquals(0, server.requestCount)
+    }
+
     @Test fun actualOwnerAttachmentImageRouteResolvesAttachmentId() {
         assertEquals(ResourceTarget("attachAAAA", true),
             resolveResourceTarget("api/attachments/ownerAAAA/attachAAAA/picture%20one.png", "https://notes.example"))

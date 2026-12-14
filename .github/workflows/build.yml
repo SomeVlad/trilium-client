@@ -32,6 +32,17 @@ jobs:
         run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
       - name: Build and test runtime connection setup
         run: ./gradlew --no-daemon -PdemoBuild=true testDebugUnitTest lintDebug assembleDebug
+      - name: Run Compose smoke tests with droidsim
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          cli="$RUNNER_TEMP/trilium-cli"
+          mkdir -p "$cli"
+          curl -fsSL --retry 3 https://dl.google.com/android/cli/1.1.17205650/linux_x86_64/android -o "$cli/android"
+          echo "9f1f16d70fb7b760920750161a51d2b91f82af6493b04b8c06c6cad938d7bd3d  $cli/android" | sha256sum -c -
+          chmod +x "$cli/android"
+          ./gradlew --no-daemon -PdemoBuild=true :app:assembleDebugAndroidTest
+          PATH="$cli:$ANDROID_HOME/platform-tools:$PATH" python3 scripts/droidsim.py --no-build
       - name: Verify runtime configuration and packaged licenses
         run: |
           python3 - <<'PY'

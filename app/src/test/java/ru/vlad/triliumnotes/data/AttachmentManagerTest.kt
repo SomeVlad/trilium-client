@@ -32,6 +32,7 @@ class AttachmentManagerTest {
     private var patchCount = 0
     private var requestCheck: (() -> Unit)? = null
     private var deleteCount = 0
+    private var fileBlob = "fileAAA"
     private var title = "photo.png"
     private var attachmentRole = "image"
     private var attachmentMime = "image/png"
@@ -42,7 +43,7 @@ class AttachmentManagerTest {
         .put("mime", "text/html").put("isProtected", false).put("blobId", "blobAAAA")
         .put("childBranchIds", JSONArray()).put("parentNoteIds", JSONArray(listOf("root")))
     private fun attachment() = JSONObject().put("attachmentId", "attachAA").put("ownerId", "ownerAAA")
-        .put("title", title).put("role", attachmentRole).put("mime", attachmentMime).put("position", 0)
+        .put("title", title).put("blobId", fileBlob).put("role", attachmentRole).put("mime", attachmentMime).put("position", 0)
 
     @Before fun setup() {
         directory = Files.createTempDirectory("attachment-manager-test").toFile()
@@ -206,6 +207,36 @@ class AttachmentManagerTest {
         assertEquals(1, restarted.state.value.pendingCount)
         assertEquals(1, restarted.syncPending())
         assertEquals(0, deleteCount)
+        repository.saveConflictAsCopy("ownerAAA")
+        val afterFork = AttachmentManager(context, api, NotesRepository(context, api))
+        assertEquals(0, afterFork.syncPending())
+        assertEquals(0, deleteCount)
+        assertTrue(content.contains("Other device edit"))
+    }
+
+    @Test fun replayKeepsReplacementBytesUnderTheSameAttachmentId() = runBlocking {
+        val manager = AttachmentManager(context, api, repository)
+        manager.list("ownerAAA")
+        manager.delete("ownerAAA", "attachAA")
+        fileBlob = "fileBBB"
+        val restarted = AttachmentManager(context, api, NotesRepository(context, api))
+        assertEquals(0, restarted.syncPending())
+        assertEquals(0, deleteCount)
+        assertEquals("fileBBB", restarted.list("ownerAAA").single().blobId)
+    }
+
+    @Test fun replayDoesNotDeleteAFileReferencedByANewerServerRevision() = runBlocking {
+        val manager = AttachmentManager(context, api, repository)
+        manager.list("ownerAAA")
+        val restored = content
+        manager.delete("ownerAAA", "attachAA")
+        repository.syncPending()
+        assertFalse(content.contains("attachAA"))
+        content = restored
+        val restarted = AttachmentManager(context, api, NotesRepository(context, api))
+        assertEquals(0, restarted.syncPending())
+        assertEquals(0, deleteCount)
+        assertEquals(restored, content)
     }
 
     @Test fun failedRenameMetadataSurvivesRestartAndCompletesOnlyOnce() = runBlocking {

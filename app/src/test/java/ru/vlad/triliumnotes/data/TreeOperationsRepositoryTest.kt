@@ -24,6 +24,16 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 class TreeOperationsRepositoryTest {
+    @Test fun handwritingCopyRemapsLinkedNotesAndEmbeddedImagesOnlyInsideTheCopiedTree() {
+        val note = NoteMeta("handwrittenA", "Page", "code", "application/vnd.triliumnotes.handwriting+json", false, null, null, emptyList())
+        val body = """{"version":2,"objects":[{"o":"note","noteId":"originalA"},{"o":"note","noteId":"outsideA"},{"o":"image","url":"api/attachments/pictureA/image/paper.png"}]}"""
+        val ids = mapOf("originalA" to "newNoteA", "pictureA" to "newImageA")
+        val actual = remapCopyContent(body, ids, note, "https://notes.example")
+        assertEquals(body.replace("originalA", "newNoteA").replace("pictureA", "newImageA"), actual)
+        val code = note.copy(mime = "application/json")
+        assertTrue(remapCopyContent(body, ids, code, "https://notes.example").contains("originalA"))
+    }
+
     private val server = MockWebServer()
     private val fake = TreeServer()
     private lateinit var directory: File
@@ -176,6 +186,100 @@ class TreeOperationsRepositoryTest {
         assertEquals("Folder body", repository.load("folderAA").html)
     }
 
+    @Test fun restoringRemoteDeletionKeepsTheLocalDraftAndRechecksTheRemoteVersion() = runBlocking {
+        var repo = NotesRepository(context, api())
+        hydrate(repo)
+        repo.saveDraft("childAAA", "Child", "phone")
+        fake.notes.getValue("childAAA").body = "desktop"
+        fake.deleted += "childAAA"
+        repo.syncPending()
+        assertTrue(repo.cachedNote("childAAA")!!.remoteMissing)
+        assertTrue(repo.listTrash().any { it.noteId == "childAAA" && it.canRestore })
+        repo.restore("childAAA")
+        repo = NotesRepository(context, api())
+        repo.syncPending()
+        assertEquals("phone", repo.cachedNote("childAAA")!!.html)
+        assertTrue(repo.cachedNote("childAAA")!!.conflict)
+        repo.syncPending()
+        assertTrue(repo.cachedNote("childAAA")!!.conflict)
+        assertEquals("desktop", fake.notes.getValue("childAAA").body)
+    }
+
+    @Test fun copyUnderADescendantUsesTheExistingParentAndDoesNotBlockLaterChanges() = runBlocking {
+        var repo = NotesRepository(context, api())
+        hydrate(repo)
+        val copy = repo.copySubtree("folderAA", "childAAA")
+        assertEquals(listOf("childAAA"), copy.note.parentNoteIds)
+        repo = NotesRepository(context, api())
+        assertEquals(0, repo.syncPending().pendingCount)
+        assertEquals(listOf("childAAA"), fake.parents(copy.note.id))
+        repo.cloneBranch("folderAA_childAAA", "folderAA", "targetAA")
+        assertEquals(0, repo.syncPending().pendingCount)
+        assertTrue("targetAA" in fake.parents("childAAA"))
+    }
+
+    @Test fun syncedParentWithANewRemoteChildRequiresAnotherTreeRefresh() = runBlocking {
+        val repo = NotesRepository(context, api())
+        hydrate(repo)
+        repo.saveDraft("folderAA", "Folder", "updated")
+        fake.notes["addedAAA"] = TreeServer.Note("Added")
+        fake.branches["folderAA_addedAAA"] = TreeBranch("folderAA_addedAAA", "addedAAA", "folderAA", position = 30)
+        assertEquals(0, repo.syncPending().pendingCount)
+        try { repo.copySubtree("folderAA", "targetAA"); fail("Expected incomplete subtree") }
+        catch (_: TreeOperationException) { }
+        assertEquals(0, repo.syncState.value.pendingCount)
+    }
+
+    @Test fun failedNewBranchInvalidatesEarlierCompleteDownload() = runBlocking {
+        val repo = NotesRepository(context, api())
+        hydrate(repo)
+        fake.notes["addedAAA"] = TreeServer.Note("Added")
+        fake.branches["folderAA_addedAAA"] = TreeBranch("folderAA_addedAAA", "addedAAA", "folderAA", position = 30)
+        fake.brokenBranch = "folderAA_addedAAA"
+        repo.listChildrenResult("folderAA")
+        try { repo.copySubtree("folderAA", "targetAA"); fail("Expected incomplete subtree") }
+        catch (_: TreeOperationException) { }
+        assertEquals(0, repo.syncState.value.pendingCount)
+        fake.brokenBranch = null
+        hydrate(repo)
+        val copy = repo.copySubtree("folderAA", "targetAA")
+        assertEquals(2, repo.cachedChildren(copy.note.id)!!.size)
+    }
+
+    @Test fun conflictCopyRoutesStagedFilesAcrossRestartWithAndWithoutAnAnchor() = runBlocking {
+        var repo = NotesRepository(context, api())
+        hydrate(repo)
+        val anchor = java.util.UUID.randomUUID().toString()
+        repo.saveDraft("childAAA", "Child", "<p>phone <a href='#pocket-upload-$anchor'>file</a></p>")
+        val file = File(directory, "test.pdf").apply { writeText("bytes") }
+        fun queue() = AttachmentUploadQueue(context, api(), repo) { upload, attachment ->
+            repo.appendAttachmentReference(upload, attachment)
+        }
+        val shareId = java.util.UUID.randomUUID().toString()
+        queue().stageFile(file, "childAAA", "share.pdf", "application/pdf", false, shareId)
+        queue().stageFile(file, "childAAA", "cursor.pdf", "application/pdf", false,
+            java.util.UUID.randomUUID().toString(), anchor)
+        fake.notes.getValue("childAAA").body = "desktop"
+        repo.syncPending()
+        assertTrue(repo.cachedNote("childAAA")!!.conflict)
+        queue().syncPending()
+        assertEquals(0, fake.attachmentCreates)
+        val copy = repo.saveConflictAsCopy("childAAA")
+        repo = NotesRepository(context, api())
+        assertTrue(queue().hasPending(copy.note.id))
+        repo.syncPending()
+        assertEquals(0, queue().syncPending().pendingCount)
+        repo.syncPending()
+        assertEquals(2, fake.attachmentCreates)
+        assertTrue(fake.attachments.values.all { it.ownerId == copy.note.id })
+        assertEquals("desktop", fake.notes.getValue("childAAA").body)
+        val body = fake.notes.getValue(copy.note.id).body
+        assertFalse(body.contains("#pocket-upload-"))
+        assertTrue(body.contains("share.pdf") && body.contains("cursor.pdf"))
+        queue().stageFile(file, "childAAA", "share.pdf", "application/pdf", false, shareId)
+        assertFalse(queue().hasPending("childAAA"))
+    }
+
     @Test fun incompleteCopyRejectsBeforeStagingAnyNotesOrOperations() = runBlocking {
         val repository = NotesRepository(context, api())
         repository.listChildren("root")
@@ -217,6 +321,75 @@ class TreeOperationsRepositoryTest {
         assertTrue(fake.notes["childAAA"]!!.body.contains("imageAAA"))
         assertArrayEquals(byteArrayOf(0, 1, 2, 3, -1), fake.notes["imageAAA"]!!.binary)
         assertTrue(File(directory, "tree-copies").listFiles().isNullOrEmpty())
+    }
+
+    @Test fun pdfAnnotationCopyUsesOfflineThenActualAttachmentIdAndKeepsExternalReferences() = runBlocking {
+        fake.addPdfAnnotations()
+        var repository = NotesRepository(context, api())
+        hydrate(repository, binary = true)
+        val copy = repository.copySubtree("childAAA", "targetAA")
+        val annotationId = repository.cachedChildren(copy.note.id)!!.single { it.note.title == "PDF annotation" }.note.id
+        val externalId = repository.cachedChildren(copy.note.id)!!.single { it.note.title == "External annotation" }.note.id
+        val localPdfId = repository.cachedAttachments(copy.note.id)!!.single().id
+        assertNotEquals("attachAA", localPdfId)
+        repository = NotesRepository(context, api())
+        val staged = repository.cachedNote(annotationId)!!.note.attributes
+        assertEquals(localPdfId, staged.single { it.name == "annotatedAttachment" }.value)
+        assertEquals(copy.note.id, staged.single { it.name == "annotates" }.value)
+        assertEquals("attachAA", staged.single { it.name == "literal" }.value)
+        assertEquals("outsideAA", repository.cachedNote(externalId)!!.note.attributes.single { it.name == "annotatedAttachment" }.value)
+        assertEquals(0, repository.syncPending().pendingCount)
+        assertPdfAnnotationCopy(copy.note.id, annotationId, externalId)
+        assertEquals(0, fake.attributePatches)
+    }
+
+    @Test fun legacyStagedPdfAnnotationRecoversOldLabelAndLostPatchResponseAfterRestart() = runBlocking {
+        fake.addPdfAnnotations()
+        var repository = NotesRepository(context, api())
+        hydrate(repository, binary = true)
+        val copy = repository.copySubtree("childAAA", "targetAA")
+        val annotationId = repository.cachedChildren(copy.note.id)!!.single { it.note.title == "PDF annotation" }.note.id
+        val externalId = repository.cachedChildren(copy.note.id)!!.single { it.note.title == "External annotation" }.note.id
+        fake.dropAttachmentPost = true
+        assertTrue(repository.syncPending().pendingCount > 0)
+        // An older app persisted the source attachment ID and posted that label before upload.
+        val cache = File(directory, "trilium-cache.json")
+        val json = JSONObject(cache.readText())
+        val operation = json.getJSONArray("treePending").getJSONObject(0)
+        val node = operation.getJSONArray("copyNodes").objects().single { it.getString("id") == annotationId }
+        val label = node.getJSONArray("attributes").objects().single { it.getString("name") == "annotatedAttachment" }
+        label.put("value", "attachAA")
+        fake.attributes[label.getString("attributeId")] = JSONObject(label.toString())
+        cache.writeText(json.toString())
+        fake.dropAttributePatch = true
+        repository = NotesRepository(context, api())
+        assertTrue(repository.syncPending().pendingCount > 0)
+        assertEquals(1, fake.attributePatches)
+        repository = NotesRepository(context, api())
+        assertEquals(0, repository.syncPending().pendingCount)
+        assertPdfAnnotationCopy(copy.note.id, annotationId, externalId)
+        assertEquals(1, fake.attributePatches)
+        assertEquals(1, fake.attachmentCreates)
+        assertEquals(0, NotesRepository(context, api()).syncPending().pendingCount)
+        assertEquals(1, fake.attributePatches)
+    }
+
+    private fun assertPdfAnnotationCopy(ownerId: String, annotationId: String, externalId: String) {
+        val copiedPdf = fake.attachments.values.single { it.ownerId == ownerId }
+        val attributes = fake.attributes.values.filter { it.getString("noteId") == annotationId }
+        // These are the same relation and label predicates used by native annotatePdf lookup.
+        assertEquals(ownerId, attributes.single { it.getString("name") == "annotates" }.getString("value"))
+        assertEquals(copiedPdf.id, attributes.single { it.getString("name") == "annotatedAttachment" }.getString("value"))
+        assertEquals("attachAA", attributes.single { it.getString("name") == "literal" }.getString("value"))
+        assertTrue(fake.notes[annotationId]!!.body.contains("api/attachments/${copiedPdf.id}/open"))
+        assertTrue(fake.notes[annotationId]!!.body.contains("api/attachments/outsideAA/open"))
+        assertEquals("outsideAA", fake.attributes.values.single {
+            it.getString("noteId") == externalId && it.getString("name") == "annotatedAttachment"
+        }.getString("value"))
+        assertEquals("attachAA", fake.attributes["annotationLabel"]!!.getString("value"))
+        assertEquals("childAAA", fake.attachments["attachAA"]!!.ownerId)
+        assertEquals("targetAA", fake.attachments["outsideAA"]!!.ownerId)
+        assertArrayEquals("original pdf".toByteArray(), copiedPdf.bytes)
     }
 
     @Test fun bookSubtreeWithClonedDescendantCopiesAsIndependentDag() = runBlocking {
@@ -345,11 +518,14 @@ class TreeOperationsRepositoryTest {
         val attributes = linkedMapOf<String, JSONObject>()
         val deleted = mutableSetOf<String>()
         val deleteGroups = mutableMapOf<String, Set<String>>()
+        var brokenBranch: String? = null
         var dropBranchPost = false
         var dropBranchDelete = false
         var dropNoteDelete = false
         var dropRestore = false
         var dropAttachmentPost = false
+        var dropAttributePatch = false
+        var attributePatches = 0
         var creates = 0
         var attachmentCreates = 0
         var restoreCalls = 0
@@ -371,6 +547,25 @@ class TreeOperationsRepositoryTest {
                 "synthetic image bytes".toByteArray())
             attributes["attrAAAA"] = JSONObject().put("attributeId", "attrAAAA").put("noteId", "folderAA")
                 .put("type", "label").put("name", "source-label").put("value", "keep me").put("position", 10)
+        }
+        fun addPdfAnnotations() {
+            val mime = "application/vnd.triliumnotes.handwriting+json"
+            notes["annotationAA"] = Note("PDF annotation", "code", mime,
+                """{"objects":[{"o":"pdf","url":"api/attachments/attachAA/open"},{"o":"pdf","url":"api/attachments/outsideAA/open"}]}""")
+            notes["externalAnnot"] = Note("External annotation", "code", mime, "{\"objects\":[]}")
+            branches["childAAA_annotationAA"] = TreeBranch("childAAA_annotationAA", "annotationAA", "childAAA")
+            branches["childAAA_externalAnnot"] = TreeBranch("childAAA_externalAnnot", "externalAnnot", "childAAA")
+            attachments["attachAA"] = Attachment("attachAA", "childAAA", "slides.pdf", "application/pdf", "file", 10, "original pdf".toByteArray())
+            attachments["outsideAA"] = Attachment("outsideAA", "targetAA", "outside.pdf", "application/pdf", "file", 10, "outside pdf".toByteArray())
+            fun attribute(id: String, noteId: String, type: String, name: String, value: String) {
+                attributes[id] = JSONObject().put("attributeId", id).put("noteId", noteId)
+                    .put("type", type).put("name", name).put("value", value).put("position", 10)
+            }
+            attribute("annotationLabel", "annotationAA", "label", "annotatedAttachment", "attachAA")
+            attribute("annotationRelation", "annotationAA", "relation", "annotates", "childAAA")
+            attribute("annotationLiteral", "annotationAA", "label", "literal", "attachAA")
+            attribute("externalLabel", "externalAnnot", "label", "annotatedAttachment", "outsideAA")
+            attribute("externalRelation", "externalAnnot", "relation", "annotates", "targetAA")
         }
         private fun json(item: Any) = MockResponse().setHeader("Content-Type", "application/json").setBody(item.toString())
         private fun lost() = MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
@@ -443,6 +638,7 @@ class TreeOperationsRepositoryTest {
                     if (dropBranchPost) { dropBranchPost = false; return lost() }
                     return json(branch.toJson()).setResponseCode(201)
                 }
+                if (path[1] == brokenBranch) return MockResponse().setResponseCode(503)
                 val branch = branches[path[1]] ?: return MockResponse().setResponseCode(404)
                 if (method == "DELETE") {
                     branches.remove(branch.id)
@@ -474,6 +670,13 @@ class TreeOperationsRepositoryTest {
                 if (method == "POST") {
                     val item = JSONObject(request.body.readUtf8()); attributes[item.getString("attributeId")] = item
                     return json(item).setResponseCode(201)
+                }
+                if (method == "PATCH") {
+                    val item = attributes[path[1]] ?: return MockResponse().setResponseCode(404)
+                    item.put("value", JSONObject(request.body.readUtf8()).getString("value"))
+                    attributePatches++
+                    if (dropAttributePatch) { dropAttributePatch = false; return lost() }
+                    return json(item)
                 }
                 return attributes[path[1]]?.let(::json) ?: MockResponse().setResponseCode(404)
             }

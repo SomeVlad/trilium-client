@@ -10,6 +10,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import ru.vlad.triliumnotes.AppLanguage
+import ru.vlad.triliumnotes.R
+import ru.vlad.triliumnotes.NotesScreenState
+import ru.vlad.triliumnotes.data.NoteDocument
+import ru.vlad.triliumnotes.data.NoteMeta
+import ru.vlad.triliumnotes.data.SyncState
+import ru.vlad.triliumnotes.ui.EditorScreen
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.jsoup.Jsoup
@@ -151,6 +161,13 @@ class RichNoteEditorTest {
         js("document.querySelector('.ck-source-editing-area textarea').value='<p>Raw source</p>';document.querySelector('.ck-source-editing-area textarea').dispatchEvent(new Event('input',{bubbles:true}))")
         compose.waitUntil(5_000) { saved.get() != null }
         assertEquals("<p>Raw source</p>", saved.get())
+        js("document.querySelector('.ck-source-editing-area textarea').setSelectionRange(3,3)")
+        assertEquals("true", js("window.pocket.insertNoteLink('target123','Target')"))
+        js("window.pocket.editor.plugins.get('SourceEditing').isSourceEditingMode=false")
+        compose.waitUntil(5_000) { js("Boolean(document.querySelector('.ck-source-editing-area textarea'))") == "false" }
+        js("window.pocket.editor.model.change(w=>w.insertText('Again',window.pocket.editor.model.document.getRoot().getChild(0),'end'))")
+        compose.waitUntil(5_000) { saved.get()?.contains("Again") == true }
+        assertTrue(saved.get().contains("#root/target123"))
     }
     @Test fun markdownRendersTablesTasksAndCodeAndKeepsSourceFormatAfterEditing() {
         val markdown = "# Heading\n\n| A | B |\n| --- | --- |\n| one | two |\n\n- [x] Task\n\n```python\nprint(1)\n```\n\n<script>window.documentExecuted=true</script>"
@@ -176,6 +193,32 @@ class RichNoteEditorTest {
         assertTrue(result.contains("```python"))
         assertTrue("Synthetic Markdown: $result", result.contains("<script>window.documentExecuted=true</script>"))
         assertFalse(result.contains("data-pocket-"))
+    }
+
+    @Test fun conflictCopyReadsLatestWebViewDataBeforeTheScheduledSave() {
+        val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val doc = NoteDocument(NoteMeta("conflictAA", "Test", "text", "text/html", false,
+            null, null, emptyList()), "<p>before</p>", pending = true, conflict = true)
+        val current = AtomicReference(doc.html)
+        val copied = AtomicReference<String>()
+        compose.setContent { MaterialTheme {
+            EditorScreen(NotesScreenState(document = doc), doc, SyncState(), onBack = {}, onTitleChanged = {},
+                onHtmlChanged = { current.set(it) }, onSync = {}, onKeepConflictAsCopy = { copied.set(current.get()) })
+        } }
+        ready(expectEditor = false)
+        compose.onNodeWithContentDescription(AppLanguage.get(ctx, R.string.edit_note)).performClick()
+        ready()
+        // Hold only the deferred timer. A handoff must not depend on it firing first.
+        js("""(()=>{
+            const timer = window.setTimeout;
+            window.setTimeout = (fn, delay, ...args) => fn === window.pocket.flush ? 1234567 : timer(fn, delay, ...args);
+            window.pocket.editor.setData('<p>last change</p>');
+            window.setTimeout = timer;
+        })()""")
+        assertEquals(doc.html, current.get())
+        compose.onNodeWithText(AppLanguage.get(ctx, R.string.save_copy)).performClick()
+        compose.waitUntil(5_000) { copied.get() != null }
+        assertTrue(copied.get().contains("last change"))
     }
 
     @Test fun androidKeyboardCreatesAndContinuesAListAndFlushKeepsTheLastInput() {

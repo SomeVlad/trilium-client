@@ -25,8 +25,15 @@ class NotesSyncWorker internal constructor(
         services.repository.syncPending()
         val packagesOnly = inputData.getBoolean(NotesSyncScheduler.PACKAGES_ONLY, false) ||
             (runAttemptCount > 0 && services.offline.state.value.packagesOnly)
-        val offline = if (inputData.getBoolean(NotesSyncScheduler.UPLOAD_ONLY, false)) null
-            else services.offline.refreshAll(packagesOnly = packagesOnly)
+        val uploadOnly = inputData.getBoolean(NotesSyncScheduler.UPLOAD_ONLY, false)
+        val automatic = !inputData.getBoolean(NotesSyncScheduler.MANUAL, false)
+        val copy = services.offline.state.value
+        // Local writes advance the same global change ID as edits from other devices.
+        // Coalesce automatic checks during typing, then verify the real checkpoint on retry.
+        if (!uploadOnly && automatic && !packagesOnly && runAttemptCount == 0 &&
+            copy.available && copy.error == null && services.offline.hasCheckpoint && services.api.recentlyWrote)
+            return@withContext Result.retry()
+        val offline = if (uploadOnly) null else services.offline.refreshAll(packagesOnly = packagesOnly, automatic = automatic)
         val pending = services.repository.syncState.value
         // A foreground crawl may already be running, or a new edit may have arrived
         // after this crawl took its outbox snapshot. Keep durable work scheduled.

@@ -37,8 +37,13 @@ class OfflineSyncTest {
     private lateinit var context: Context
     private lateinit var api: TriliumApi
     private val requests = mutableListOf<String>()
+    private var changeId: String? = "120"
+    private var healthBody = """{"status":"ok"}"""
+    private var textBlob = "text-v1"
     private var failBody = false
     private var failRoot = false
+    private var failRootCatalog = false
+    private var textTitle = "textAAAA"
     private var version = "v1"
     private var fileMime = "application/pdf"
     private var textType = "text"
@@ -57,9 +62,9 @@ class OfflineSyncTest {
     private var releaseBody: CountDownLatch? = null
 
     private fun meta(id: String): JSONObject = JSONObject()
-        .put("noteId", id).put("title", id).put("type", if (id == "fileAAAA") "file" else if (id == "textAAAA") textType else "text")
+        .put("noteId", id).put("title", if (id == "textAAAA") textTitle else id).put("type", if (id == "fileAAAA") "file" else if (id == "textAAAA") textType else "text")
         .put("mime", if (id == "fileAAAA") fileMime else "text/html")
-        .put("blobId", version).put("utcDateModified", version).put("isProtected", protectedText && id == "textAAAA")
+        .put("blobId", if (id == "textAAAA") version + textBlob else version).put("utcDateModified", version).put("isProtected", protectedText && id == "textAAAA")
         .put("parentNoteIds", JSONArray(if (id == "root") emptyList<String>() else listOf("root")))
         .put("childBranchIds", JSONArray(if (id == "root") listOf("branchText", "branchFile", "branchHidden") else emptyList<String>()))
 
@@ -72,9 +77,16 @@ class OfflineSyncTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.requestUrl!!.encodedPath
                 synchronized(requests) { requests += path }
+                if (path == "/api/health-check") {
+                    check(request.getHeader("Authorization") == null)
+                    return MockResponse().setBody(healthBody).apply {
+                        changeId?.let { setHeader("trilium-max-entity-change-id", it) }
+                    }
+                }
                 if (path == "/diagram.zip") return if (failPackage) MockResponse().setResponseCode(503)
                     else MockResponse().setBody(Buffer().write(packageBytes))
                 if (failRoot && path == "/etapi/notes/root") return MockResponse().setResponseCode(503)
+                if (failRootCatalog && path == "/etapi/notes/root/attachments") return MockResponse().setResponseCode(503)
                 if (request.method != "GET") {
                     mutationCount++
                     if (allowWrites && request.method == "PUT") {
@@ -261,6 +273,92 @@ class OfflineSyncTest {
         assertFalse(requests.any { it.endsWith("/content") })
     }
 
+    @Test fun unchangedServerNeedsOnlyOneSmallRequestAcrossRestartsAndDetectsLaterEdits() = runBlocking {
+        assertTrue(coordinator(NotesRepository(context, api)).refreshAll(automatic = true).complete)
+        val repository = NotesRepository(context, api)
+        val sync = coordinator(repository)
+        repeat(2) {
+            requests.clear()
+            assertTrue(sync.refreshAll(automatic = true).complete)
+            assertEquals(listOf("/api/health-check"), requests)
+            assertTrue(repository.cachedNote("textAAAA")!!.html.contains("v1"))
+        }
+
+        // A restored DB can have a LOWER change ID. Only equality can skip a scan.
+        changeId = "90"
+        textBlob = "text-v2"
+        bodyOverride = "<p>Changed remotely</p>"
+        requests.clear()
+        assertTrue(sync.refreshAll(automatic = true).complete)
+        assertEquals(listOf("/etapi/notes/textAAAA/content"), requests.filter { it.endsWith("/content") })
+        assertEquals(bodyOverride, repository.cachedNote("textAAAA")?.html)
+    }
+
+    @Test fun repeatedWalksOfSameSizeAdvanceCacheRevisionButHealthOnlyCheckDoesNot() = runBlocking {
+        val sync = coordinator(NotesRepository(context, api))
+        val first = sync.refreshAll()
+        val second = sync.refreshAll()
+        assertTrue(first.complete && second.complete)
+        assertEquals(first.completed, second.completed)
+        assertTrue(second.cacheRevision > first.cacheRevision)
+        assertEquals(second.cacheRevision, sync.refreshAll(automatic = true).cacheRevision)
+    }
+
+    @Test fun retryAfterProcessDeathVisitsOnlyTheFailedLeafAndKeepsDownloadedFiles() = runBlocking {
+        failBody = true
+        assertFalse(coordinator(NotesRepository(context, api)).refreshAll(automatic = true).complete)
+        requests.clear()
+        failBody = false
+        val sync = coordinator(NotesRepository(context, api))
+        assertTrue(sync.refreshAll(automatic = true).complete)
+        assertFalse(requests.contains("/etapi/notes/root"))
+        assertFalse(requests.any { "fileAAAA" in it || "/branches/" in it })
+        assertTrue(requests.contains("/etapi/notes/textAAAA/content"))
+        requests.clear()
+        assertTrue(sync.refreshAll(automatic = true).complete)
+        assertEquals(listOf("/api/health-check"), requests)
+    }
+
+    @Test fun failureOfRootAttachmentCatalogDoesNotRepeatTheTreeWalk() = runBlocking {
+        failRootCatalog = true
+        assertFalse(coordinator(NotesRepository(context, api)).refreshAll(automatic = true).complete)
+        failRootCatalog = false
+        requests.clear()
+        assertTrue(coordinator(NotesRepository(context, api)).refreshAll(automatic = true).complete)
+        assertEquals(listOf("/api/health-check", "/etapi/notes/root", "/etapi/notes/root/attachments"), requests)
+    }
+
+    @Test fun metadataOnlyRenameUpdatesCachedTitleWithoutDownloadingTheBody() = runBlocking {
+        val repository = NotesRepository(context, api)
+        val sync = coordinator(repository)
+        assertTrue(sync.refreshAll(automatic = true).complete)
+        changeId = "121"
+        textTitle = "Renamed"
+        requests.clear()
+        assertTrue(sync.refreshAll(automatic = true).complete)
+        assertEquals(textTitle, repository.cachedNote("textAAAA")?.note?.title)
+        assertFalse(requests.any { it.endsWith("/content") })
+        requests.clear()
+        assertTrue(sync.refreshAll(automatic = true).complete)
+        assertEquals(listOf("/api/health-check"), requests)
+    }
+
+    @Test fun incompleteOrUnexpectedHealthResponseAndForcedRefreshNeverSuppressAScan() = runBlocking {
+        val sync = coordinator(NotesRepository(context, api))
+        assertTrue(sync.refreshAll(automatic = true).complete)
+        requests.clear()
+        assertTrue(sync.refreshAll().complete)
+        assertTrue(requests.contains("/etapi/notes/textAAAA/attachments"))
+        for ((header, body) in listOf(null to healthBody, "120" to "<html>login</html>")) {
+            changeId = header
+            healthBody = body
+            requests.clear()
+            assertTrue(sync.refreshAll(automatic = true).complete)
+            assertTrue(requests.contains("/etapi/notes/textAAAA/attachments"))
+            assertFalse(requests.any { it.endsWith("/content") })
+        }
+    }
+
     @Test fun changedCatalogAttachmentBlobRefreshesBytesWithoutRefetchingNoteBodies() = runBlocking {
         val repository = NotesRepository(context, api)
         val sync = coordinator(repository)
@@ -298,7 +396,7 @@ class OfflineSyncTest {
         val result = sync.refreshAll()
         assertFalse(result.complete)
         assertTrue(result.available)
-        assertEquals(2, requests.size)
+        assertEquals(listOf("/etapi/notes/root", "/api/health-check", "/etapi/notes/root"), requests)
     }
 
     @Test fun textFilesAlsoHavePersistentBinaryCacheForNativeAttachmentViewer() = runBlocking {

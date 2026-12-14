@@ -29,6 +29,7 @@ class AttachmentUploadTest {
     private lateinit var api: TriliumApi
     private lateinit var repository: NotesRepository
     private val catalog = mutableListOf<JSONObject>()
+    private var missingOwner = false
     private var createCount = 0
     private var putCount = 0
     private var failPut = false
@@ -43,6 +44,7 @@ class AttachmentUploadTest {
         }
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                if (missingOwner) return MockResponse().setResponseCode(404)
                 val path = request.requestUrl!!.encodedPath
                 if (path == "/etapi/notes/noteAAAA/content") return MockResponse().setBody("<p>Original</p>")
                 if (path == "/etapi/notes/noteAAAA/attachments") return MockResponse().setBody(JSONArray(catalog).toString())
@@ -200,6 +202,18 @@ class AttachmentUploadTest {
         assertEquals(first.html, second.html)
         assertEquals(first.note.title, second.note.title)
         assertTrue(second.pending)
+    }
+
+    @Test fun remotelyDeletedOwnerWithoutADraftCanStillRecoverStagedBytes() = runBlocking {
+        val uploads = queue()
+        val staged = stage(uploads)
+        missingOwner = true
+        assertEquals(0, uploads.syncPending().pendingCount)
+        val restarted = NotesRepository(context, api)
+        assertTrue(restarted.cachedNote("noteAAAA")!!.remoteMissing)
+        val copy = restarted.saveConflictAsCopy("noteAAAA")
+        assertEquals(copy.note.id, restarted.uploadOwner("noteAAAA", staged.generation))
+        assertTrue(File(directory, "attachment-uploads/${staged.uploadId}/content").isFile)
     }
 
     @Test fun deletedOwnerRetainsLocalBytesWithoutRetryingUpload() = runBlocking {

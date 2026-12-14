@@ -31,6 +31,8 @@ data class PendingAttachmentUpload(
     val attachmentId: String? = null,
     val contentUploaded: Boolean = false,
     val insertionAnchor: String? = null,
+    val generation: Int = 0,
+    val originalOwner: String = noteId,
 )
 
 data class AttachmentUploadState(
@@ -59,7 +61,7 @@ class AttachmentUploadQueue(
     private val appendReference: suspend (PendingAttachmentUpload, AttachmentMeta) -> Unit,
 ) {
     private val directory = File(context.filesDir, "attachment-uploads").apply { mkdirs() }
-    private val syncMutex = Mutex()
+    private val syncMutex = repository.attachmentReplay
     private val stageMutex = Mutex()
     private val mutable = MutableStateFlow(AttachmentUploadState(pendingCount = activeEntries().size))
     val state = mutable.asStateFlow()
@@ -69,15 +71,20 @@ class AttachmentUploadQueue(
         activeEntries().size.also { mutable.value = mutable.value.copy(pendingCount = it, error = if (it == 0) null else mutable.value.error) }
     }
 
+    private fun PendingAttachmentUpload.owner() = repository.uploadOwner(noteId, generation)
+
     private fun activeEntries(): List<File> = entries().filter { folder ->
-        runCatching { !repository.isRecoverablyDeleted(read(folder).noteId) }.getOrDefault(true)
+        runCatching {
+            val owner = read(folder).owner()
+            !repository.isRecoverablyDeleted(owner) && repository.cachedNote(owner)?.conflict != true
+        }.getOrDefault(true)
     }
 
     /** Read durable entries rather than a transient foreground count. */
     suspend fun hasPending(noteId: String): Boolean = withContext(Dispatchers.IO) {
         entries().any { folder ->
             // A damaged entry must not allow a destructive restore to race an upload.
-            runCatching { read(folder).noteId == noteId }.getOrDefault(true)
+            runCatching { read(folder).owner() == noteId }.getOrDefault(true)
         }
     }
 
@@ -85,6 +92,7 @@ class AttachmentUploadQueue(
         withContext(Dispatchers.IO) {
             require(noteId.matches(Regex("[A-Za-z0-9_]{4,32}")) && noteId != "new_note")
             require(uri.scheme == "content" || uri.scheme == "file")
+            val generation = repository.attachmentGeneration(noteId)
             val document = repository.cachedNote(noteId) ?: throw IOException("Open the note first")
             require(document.note.isEditable && !document.conflict)
             val resolver = context.contentResolver
@@ -99,7 +107,7 @@ class AttachmentUploadQueue(
             require(!inlineImage || mime.startsWith("image/"))
             require(insertionAnchor == null || isAttachmentAnchor(insertionAnchor))
             val upload = PendingAttachmentUpload(UUID.randomUUID().toString(), noteId, title, mime, inlineImage,
-                insertionAnchor = insertionAnchor)
+                insertionAnchor = insertionAnchor, generation = generation)
             val stage = File(directory, ".stage-${upload.uploadId}")
             if (!stage.mkdirs()) throw IOException("Could not stage attachment")
             try {
@@ -142,9 +150,9 @@ class AttachmentUploadQueue(
         val completed = File(directory, ".completed/$uploadId")
         val destination = File(directory, uploadId)
         if (File(destination, "entry.json").isFile || File(destination, "entry.json.bak").isFile)
-            return@stage read(destination).also { require(it.noteId == noteId) }
+            return@stage read(destination).also { require(it.originalOwner == noteId) }
         val upload = PendingAttachmentUpload(uploadId, noteId, uploadTitle(title), mime, inlineImage,
-            insertionAnchor = insertionAnchor)
+            insertionAnchor = insertionAnchor, generation = repository.attachmentGeneration(noteId))
         if (completed.isFile || File(completed.path + ".bak").isFile) {
             require(AtomicFile(completed).readFully().toString(Charsets.UTF_8) == noteId)
             return@stage upload
@@ -192,6 +200,12 @@ class AttachmentUploadQueue(
                     currentCoroutineContext().ensureActive()
                     try {
                         var upload = read(folder)
+                        val destination = upload.owner()
+                        if (destination != upload.noteId) {
+                            upload = upload.copy(noteId = destination, generation = repository.attachmentGeneration(destination),
+                                attachmentId = null, contentUploaded = false)
+                            save(folder, upload)
+                        }
                         mutable.value = mutable.value.copy(currentTitle = upload.title)
                         // Native trash is reversible: retain the original outbox entry for restore.
                         if (repository.isRecoverablyDeleted(upload.noteId)) continue
@@ -202,11 +216,7 @@ class AttachmentUploadQueue(
                         }
                         if (repository.isHidden(upload.noteId)) continue
                         val owner = repository.cachedNote(upload.noteId) ?: continue
-                        if (owner.remoteMissing) {
-                            retain(folder)
-                            continue
-                        }
-                        if (owner.conflict) continue
+                        if (owner.conflict || owner.remoteMissing || repository.isLocalCreate(upload.noteId)) continue
                         if (!owner.note.isEditable) throw IOException("Attachment owner is not editable")
                         // ETAPI does not accept a caller-supplied attachmentId. The unique
                         // temporary title recovers a POST whose response was lost.
@@ -230,16 +240,19 @@ class AttachmentUploadQueue(
                         api.patchAttachmentTitle(attachment.id, upload.title)
                         // POST metadata still refers to the initial empty blob. Validate
                         // the version after PUT so the next offline crawl reuses this copy.
-                        val freshAttachments = api.getAttachments(upload.noteId)
-                        repository.rememberAttachments(upload.noteId, freshAttachments)
-                        attachment = freshAttachments.firstOrNull { it.id == attachment.id }
-                            ?: throw IOException("Uploaded attachment metadata is missing")
-                        resources.cacheUploadedAttachment(attachment, File(folder, "content"))
+                        attachment = repository.withAttachmentRead(upload.noteId) {
+                            val freshAttachments = api.getAttachments(upload.noteId)
+                            repository.rememberAttachments(upload.noteId, freshAttachments)
+                            val confirmed = freshAttachments.firstOrNull { it.id == attachment.id }
+                                ?: throw IOException("Uploaded attachment metadata is missing")
+                            resources.cacheUploadedAttachment(confirmed, File(folder, "content"))
+                            confirmed
+                        }
                         appendReference(upload, attachment)
                         val completedDirectory = File(directory, ".completed").apply { mkdirs() }
                         val completion = AtomicFile(File(completedDirectory, upload.uploadId))
                         val completionOutput = completion.startWrite()
-                        try { completionOutput.write(upload.noteId.toByteArray(Charsets.UTF_8)); completion.finishWrite(completionOutput) }
+                        try { completionOutput.write(upload.originalOwner.toByteArray(Charsets.UTF_8)); completion.finishWrite(completionOutput) }
                         catch (error: Throwable) { completion.failWrite(completionOutput); throw error }
                         // The note reference is now in the existing durable edit queue.
                         // Remove metadata first; an orphan content file is never re-enqueued.
@@ -266,8 +279,11 @@ class AttachmentUploadQueue(
                                 ownerMissing = ownerError.status == 404
                             } catch (_: Exception) { }
                         }
-                        if (ownerMissing) {
-                            try { retain(folder) } catch (_: IOException) { failed = true }
+                        // A server-side deletion can still be resolved as a copy.
+                        if (ownerMissing && upload != null) {
+                            try { repository.missingUploadOwner(upload.noteId) }
+                            catch (error: CancellationException) { throw error }
+                            catch (_: Exception) { failed = true }
                         } else failed = true
                     } catch (_: Exception) {
                         failed = true
@@ -297,6 +313,7 @@ class AttachmentUploadQueue(
             .put("title", upload.title).put("mime", upload.mime).put("inlineImage", upload.inlineImage)
             .put("attachmentId", upload.attachmentId).put("contentUploaded", upload.contentUploaded)
             .put("insertionAnchor", upload.insertionAnchor)
+            .put("generation", upload.generation).put("originalOwner", upload.originalOwner)
         val atomic = AtomicFile(File(folder, "entry.json"))
         val output = atomic.startWrite()
         try {
@@ -313,7 +330,8 @@ class AttachmentUploadQueue(
         val upload = PendingAttachmentUpload(json.getString("uploadId"), json.getString("noteId"),
             json.getString("title"), json.getString("mime"), json.getBoolean("inlineImage"),
             json.optString("attachmentId").takeIf { it.isNotBlank() && it != "null" }, json.optBoolean("contentUploaded"),
-            json.optString("insertionAnchor").takeIf { it.isNotBlank() && it != "null" })
+            json.optString("insertionAnchor").takeIf { it.isNotBlank() && it != "null" },
+            json.optInt("generation"), json.optString("originalOwner", json.getString("noteId")))
         require(upload.insertionAnchor == null || isAttachmentAnchor(upload.insertionAnchor))
         require(upload.uploadId == folder.name)
         require(upload.noteId.matches(Regex("[A-Za-z0-9_]{4,32}")))

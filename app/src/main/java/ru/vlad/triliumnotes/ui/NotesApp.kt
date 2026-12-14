@@ -72,9 +72,12 @@ import ru.vlad.triliumnotes.data.SyncState
 import ru.vlad.triliumnotes.data.OfflineState
 import ru.vlad.triliumnotes.data.resolveResourceTarget
 import ru.vlad.triliumnotes.data.isEditable
+import ru.vlad.triliumnotes.data.isFolder
 import ru.vlad.triliumnotes.data.canDelete
 import ru.vlad.triliumnotes.editor.rememberRichNoteEditorController
 import ru.vlad.triliumnotes.editor.RichNoteEditor
+import ru.vlad.triliumnotes.editor.LocalEditorWarmup
+import ru.vlad.triliumnotes.editor.rememberEditorWarmup
 import ru.vlad.triliumnotes.editor.SourceNoteEditor
 import ru.vlad.triliumnotes.editor.EditorResource
 import ru.vlad.triliumnotes.editor.NoteSearchBar
@@ -154,6 +157,7 @@ fun NotesApp(model: NotesViewModel, onConnectionSettings: () -> Unit = {},
         if (!state.operationBusy) model.back()
     }
     val document = state.document
+    val warmup = rememberEditorWarmup(document == null)
     val libraryState = rememberSaveableStateHolder()
     if (document == null) {
         val listState = rememberLibraryListState(libraryState, state)
@@ -170,32 +174,37 @@ fun NotesApp(model: NotesViewModel, onConnectionSettings: () -> Unit = {},
             onReorder = model::reorder, onTrashMany = model::trashMany, onTrash = model::openTrash,
             captureCount = captures.size, onCaptures = { dismissedCaptures = emptyList() })
     } else {
-        NoteEditorHost(document.note.id) {
-            EditorScreen(state, document, sync, onBack = model::back,
-                onTitleChanged = { model.editTitle(document.note.id, it) },
-                onHtmlChanged = { model.editHtml(document.note.id, it) },
-                onSync = model::syncNow, onKeepConflictAsCopy = model::keepConflictAsCopy,
-                onOpenNote = model::openById, onOpenLink = ::openLink,
-                resourceLoader = { path -> model.loadResource(path)?.let { EditorResource(it.mimeType, it.bytes) } },
-                attachmentLoader = model::loadAttachment, onRetryLocalSave = model::retryLocalSave,
-                onDelete = { model.delete(document.note) }, serverUrl = model.serverUrl,
-                uploadState = upload, onHistory = { model.openHistory(document.note.id) },
-                editorHandoff = editorHandoff, attachmentPickerController = attachmentPicker,
-                externalAttachmentAnchor = pickerAnchor, onAttachmentAnchor = { pickerAnchor = it },
-                onAttachmentPickStarted = { attachmentOwner = document.note.id; pickerAccount = model.accountId },
-                onAttachmentAtCursor = { uri, inlineImage, anchor ->
-                    attachmentOwner?.let { owner -> model.stageAttachment(owner, uri, inlineImage, anchor) }
-                    attachmentOwner = null
-                }, onPrepareAttachment = model::prepareAttachmentPick,
-                onCancelAttachment = { model.cleanupAttachmentAnchors(document.note.id, null) },
-                onRecoverAttachment = { model.cleanupAttachmentAnchors(document.note.id, it) }, onEditingChanged = { model.setEditing(document.note.id, it) },
-                favorite = document.note.id in preferences.favorites, onFavorite = { model.toggleFavorite(document.note.id) },
-                pinned = document.note.id in preferences.pinned, onPin = { model.togglePin(document.note.id) },
-                onOrganize = { action ->
-                    val from = state.folders.last().id.takeIf { parent -> model.sourceParents(document.note).any { it.id == parent } }
-                    startAction(action, listOf(document.note), from)
-                }, linkCandidates = model.cachedNotes(), onBacklinks = { showBacklinks = document.note.id },
-                onAttachmentManager = { model.openAttachmentManager(document.note.id) })
+        androidx.compose.runtime.CompositionLocalProvider(LocalEditorWarmup provides warmup) {
+            NoteEditorHost(document.note.id) {
+                EditorScreen(state, document, sync, onBack = model::back,
+                    onTitleChanged = { model.editTitle(document.note.id, it) },
+                    onHtmlChanged = { model.editHtml(document.note.id, it) },
+                    onSync = model::syncNow, onKeepConflictAsCopy = model::keepConflictAsCopy,
+                    onOpenNote = model::openById, onOpenLink = ::openLink,
+                    resourceLoader = { path -> model.loadResource(path)?.let { EditorResource(it.mimeType, it.bytes) } },
+                    attachmentLoader = model::loadAttachment, handwritingLoader = model::loadHandwritingPreview,
+                    handwritingCachedLoader = model::loadCachedHandwritingPreview,
+                    handwritingCacheRefreshKey = offline.takeUnless { it.isRunning },
+                    onRetryLocalSave = model::retryLocalSave,
+                    onDelete = { model.delete(document.note) }, serverUrl = model.serverUrl,
+                    uploadState = upload, onHistory = { model.openHistory(document.note.id) },
+                    editorHandoff = editorHandoff, attachmentPickerController = attachmentPicker,
+                    externalAttachmentAnchor = pickerAnchor, onAttachmentAnchor = { pickerAnchor = it },
+                    onAttachmentPickStarted = { attachmentOwner = document.note.id; pickerAccount = model.accountId },
+                    onAttachmentAtCursor = { uri, inlineImage, anchor ->
+                        attachmentOwner?.let { owner -> model.stageAttachment(owner, uri, inlineImage, anchor) }
+                        attachmentOwner = null
+                    }, onPrepareAttachment = model::prepareAttachmentPick,
+                    onCancelAttachment = { model.cleanupAttachmentAnchors(document.note.id, null) },
+                    onRecoverAttachment = { model.cleanupAttachmentAnchors(document.note.id, it) }, onEditingChanged = { model.setEditing(document.note.id, it) },
+                    favorite = document.note.id in preferences.favorites, onFavorite = { model.toggleFavorite(document.note.id) },
+                    pinned = document.note.id in preferences.pinned, onPin = { model.togglePin(document.note.id) },
+                    onOrganize = { action ->
+                        val from = state.folders.last().id.takeIf { parent -> model.sourceParents(document.note).any { it.id == parent } }
+                        startAction(action, listOf(document.note), from)
+                    }, linkCandidates = model::cachedNotes, onBacklinks = { showBacklinks = document.note.id },
+                    onAttachmentManager = { model.openAttachmentManager(document.note.id) })
+            }
         }
     }
     history?.let { historyState ->
@@ -483,7 +492,7 @@ internal fun LibraryScreen(
             if (uploadState.pendingCount > 0 || uploadState.error != null) {
                 item(key = "attachment-uploads") { AttachmentUploadStatus(uploadState, onSync) }
             }
-            if (offline.isRunning && !offline.available) {
+            if (offline.initialDownload) {
                 item(key = "offline-progress") { InitialOfflineProgress(offline, Modifier.padding(bottom = 12.dp)) }
             }
             if (!selectionMode) item(key = "search") {
@@ -649,6 +658,7 @@ internal fun noteKind(context: Context, note: NoteMeta): String = when {
     note.isProtected -> AppLanguage.get(context, R.string.kind_protected)
     note.type == "text" -> AppLanguage.get(context, R.string.kind_text)
     note.type == "doc" -> AppLanguage.get(context, R.string.kind_doc)
+    note.isHandwriting -> AppLanguage.get(context, R.string.kind_handwriting)
     note.type == "code" -> AppLanguage.get(context, R.string.kind_code, note.mime.substringAfterLast('/'))
     note.type == "image" -> AppLanguage.get(context, R.string.format_image)
     note.type == "file" -> attachmentFormat(context, note.mime, note.title)
@@ -675,7 +685,7 @@ internal fun NoteRow(note: NoteMeta, prefix: String, onOpen: () -> Unit, onFolde
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val folder = note.childBranchIds.isNotEmpty() || note.type == "book"
+    val folder = note.isFolder
     Row(Modifier.fillMaxWidth().testTag("note-row-${note.id}").clip(RoundedCornerShape(12.dp))
         .combinedClickable(onClickLabel = if (folder) AppLanguage.get(context, R.string.open_child_notes) else AppLanguage.get(context, R.string.open_note),
             onLongClick = if (deleteEnabled && note.canDelete) onLongSelect else null,
@@ -683,7 +693,7 @@ internal fun NoteRow(note: NoteMeta, prefix: String, onOpen: () -> Unit, onFolde
         .heightIn(min = 68.dp).padding(vertical = 13.dp, horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         if (selected != null) Checkbox(checked = selected, onCheckedChange = { onSelect?.invoke() })
         else Box(Modifier.size(39.dp).clip(RoundedCornerShape(11.dp)).background(colors.surfaceVariant), contentAlignment = Alignment.Center) {
-            Icon(if (folder) Icons.Outlined.FolderOpen else when (note.type) {
+            Icon(if (folder) Icons.Outlined.FolderOpen else if (note.isHandwriting) Icons.Outlined.Edit else when (note.type) {
                 "code", "mermaid" -> Icons.Outlined.Code
                 "image" -> Icons.Outlined.Image
                 "file" -> Icons.Outlined.AttachFile
@@ -735,6 +745,9 @@ internal fun EditorScreen(
     onOpenNote: (String) -> Unit = {}, onOpenLink: (String) -> Unit = {},
     resourceLoader: (String) -> EditorResource? = { null },
     attachmentLoader: suspend (NoteMeta) -> CachedAttachment = { throw IllegalStateException() },
+    handwritingLoader: suspend (NoteMeta) -> CachedAttachment? = { null },
+    handwritingCachedLoader: (suspend (NoteMeta) -> CachedAttachment?)? = null,
+    handwritingCacheRefreshKey: OfflineState? = null,
     onRetryLocalSave: () -> Unit = {},
     onDelete: (() -> Unit)? = null,
     serverUrl: String = "",
@@ -746,7 +759,7 @@ internal fun EditorScreen(
     favorite: Boolean = false, onFavorite: (() -> Unit)? = null,
     pinned: Boolean = false, onPin: (() -> Unit)? = null,
     onOrganize: ((LibraryAction) -> Unit)? = null,
-    linkCandidates: List<NoteMeta> = emptyList(), onBacklinks: (() -> Unit)? = null,
+    linkCandidates: () -> List<NoteMeta> = { emptyList() }, onBacklinks: (() -> Unit)? = null,
     onAttachmentManager: (() -> Unit)? = null,
     onAttachmentPickStarted: () -> Unit = {},
     attachmentPickerController: AttachmentPickerController? = null,
@@ -763,7 +776,7 @@ internal fun EditorScreen(
         (document.note.type == "text" && document.note.mime.substringBefore(';') == "text/html")
     val attachment = document.note.type == "image" || document.note.type == "file"
     val readOnly = !document.note.isEditable
-    val folderContent = document.note.type == "book" || document.note.childBranchIds.isNotEmpty()
+    val folderContent = document.note.isFolder
     val conflict = document.conflict || document.note.id in sync.conflicts
     val localSaveFailed = state.localWritePending && state.localSaveFailed
     var editing by rememberSaveable(document.note.id) { mutableStateOf(state.newNoteId == document.note.id && !readOnly) }
@@ -939,7 +952,7 @@ internal fun EditorScreen(
                     AppLanguage.get(context, R.string.conflict_remote_missing)
                     else AppLanguage.get(context, R.string.conflict_remote_changed),
                     AppLanguage.get(context, R.string.save_copy),
-                    if (state.operationBusy) null else onKeepConflictAsCopy, Modifier.padding(horizontal = 20.dp))
+                    if (state.operationBusy || flushing) null else ({ finishEditing(onKeepConflictAsCopy) }), Modifier.padding(horizontal = 20.dp))
             }
             state.error?.takeUnless { editing && localSaveFailed }?.let {
                 MessageCard(it, action = AppLanguage.get(context, R.string.retry_save),
@@ -947,7 +960,10 @@ internal fun EditorScreen(
                     modifier = Modifier.padding(horizontal = 20.dp))
             }
             key(document.note.id, state.editorEpoch) {
-                if (diagram) {
+                if (document.note.isHandwriting && !document.note.isProtected) {
+                    HandwritingPreview(document.note, handwritingLoader, Modifier.fillMaxWidth().weight(1f),
+                        handwritingCachedLoader, handwritingCacheRefreshKey)
+                } else if (diagram) {
                     DiagramViewer(document.note.id, document.note.type, document.html, Modifier.fillMaxWidth().weight(1f), packages = diagramPackages)
                 } else if (document.note.isProtected || (readOnly && !htmlNote && !attachment)) {
                     SpecialNoteContent(document.note, initialHtml, onOpenLink, Modifier.fillMaxWidth().weight(1f), serverUrl)
@@ -979,7 +995,7 @@ internal fun EditorScreen(
                     SourceNoteEditor(
                         noteKey = document.note.id,
                         title = document.note.title,
-                        initialContent = initialHtml,
+                        initialContent = document.html,
                         controller = editorController,
                         mime = document.note.mime,
                         readOnly = readOnly || state.operationBusy,
@@ -997,7 +1013,7 @@ internal fun EditorScreen(
             }
         }
     }
-    if (showLinkPicker) NoteLinkPicker(linkCandidates.filterNot { it.id == document.note.id },
+    if (showLinkPicker) NoteLinkPicker(linkCandidates().filterNot { it.id == document.note.id },
         onPick = { target -> showLinkPicker = false; editorController.insertNoteLink(target.id, target.title) },
         onDismiss = { showLinkPicker = false })
     if (showDeleteConfirmation) {

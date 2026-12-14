@@ -2,12 +2,15 @@ package ru.vlad.triliumnotes.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,6 +27,21 @@ class EditorScreenTest {
     @get:Rule val compose = createComposeRule()
     @org.junit.Before fun selectRussian() {
         ru.vlad.triliumnotes.AppLanguage.select(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext, "ru")
+    }
+
+    @Test fun editingMermaidAgainUsesTheLatestDraft() {
+        var doc by mutableStateOf(syntheticNote("graph LR; A-->B").let {
+            it.copy(note = it.note.copy(type = "mermaid", mime = "text/vnd.mermaid"))
+        })
+        compose.setContent { NotesTheme {
+            EditorScreen(NotesScreenState(document = doc), doc, SyncState(), onBack = {}, onTitleChanged = {},
+                onHtmlChanged = { doc = doc.copy(html = it) }, onSync = {}, onKeepConflictAsCopy = {})
+        } }
+        compose.onNodeWithContentDescription("Редактировать заметку").performClick()
+        compose.onNodeWithTag("source-editor").performTextReplacement("graph LR; A-->C")
+        compose.onNodeWithText("Готово").performClick()
+        compose.onNodeWithContentDescription("Редактировать заметку").performClick()
+        compose.onNodeWithTag("source-editor").assertTextEquals("graph LR; A-->C")
     }
 
     @Test fun readingFolderContentNeverOffersToDeleteTheWholeFolder() {
@@ -112,6 +130,34 @@ class EditorScreenTest {
         compose.runOnIdle { assertEquals(1, sends); state = state.copy(localWritePending = true) }
         compose.onNodeWithTag("pending-note-status").assertDoesNotExist()
         compose.onNodeWithText("Сохраняю…").assertIsDisplayed()
+    }
+
+    @Test fun pendingNoteShowsSendingAndFailureUntilTheDocumentIsConfirmedSent() {
+        var document by mutableStateOf(syntheticNote("<p>Local draft</p>").copy(pending = true))
+        var sync by mutableStateOf(SyncState(pendingCount = 1, isSyncing = true))
+        var sends = 0
+        compose.setContent {
+            NotesTheme {
+                EditorScreen(NotesScreenState(document = document, loading = false), document, sync,
+                    onBack = {}, onTitleChanged = {}, onHtmlChanged = {}, onSync = { sends++ },
+                    onKeepConflictAsCopy = {})
+            }
+        }
+        compose.onNodeWithTag("pending-note-status").assertContentDescriptionEquals("Отправка изменений")
+        compose.runOnIdle { sync = sync.copy(isSyncing = false, error = "Синтетическая ошибка отправки") }
+        compose.onNodeWithTag("pending-note-status").assertContentDescriptionEquals("Не удалось отправить изменения")
+        compose.onNodeWithTag("pending-note-status").performClick()
+        compose.onNodeWithText("Изменения сохранены на телефоне.").assertIsDisplayed()
+        compose.onNodeWithText("Синтетическая ошибка отправки").assertIsDisplayed()
+        compose.onNodeWithText("Отправить").performClick()
+        compose.runOnIdle {
+            assertEquals(1, sends)
+            sync = SyncState()
+        }
+        // An empty global queue alone must not hide an unconfirmed note draft.
+        compose.onNodeWithTag("pending-note-status").assertIsDisplayed()
+        compose.runOnIdle { document = document.copy(pending = false) }
+        compose.onNodeWithTag("pending-note-status").assertDoesNotExist()
     }
 
     @Test fun failedLocalSaveHasAnExplicitRetryAndNeverShowsADurableStatus() {

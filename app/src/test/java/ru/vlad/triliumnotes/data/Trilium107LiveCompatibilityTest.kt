@@ -21,15 +21,17 @@ import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Opt-in only: TRILIUM107_TEST_CONFIG points to a private disposable-server JSON fixture. */
+/** Opt-in only: TRILIUM108_TEST_CONFIG (or the legacy TRILIUM107_TEST_CONFIG) points to a private synthetic fixture. */
 @RunWith(RobolectricTestRunner::class)
 class Trilium107LiveCompatibilityTest {
-    @Test fun productionClientWorksWithDisposableTrilium107() = runBlocking {
-        val path = System.getenv("TRILIUM107_TEST_CONFIG")
+    @Test fun productionClientWorksWithDisposableTrilium107Or108() = runBlocking {
+        val path = System.getenv("TRILIUM108_TEST_CONFIG") ?: System.getenv("TRILIUM107_TEST_CONFIG")
         assumeTrue("Disposable Trilium fixture was not requested", !path.isNullOrBlank())
         val configFile = File(requireNotNull(path)).canonicalFile
         val config = JSONObject(configFile.readText())
         val base = config.getString("baseUrl")
+        val expectedVersion = config.optString("version", "0.107.0")
+        require(expectedVersion.matches(Regex("0\\.(107|108)\\.\\d+"))) { "Only Trilium 0.107.x or 0.108.x fixtures are supported" }
         val uri = URI(base)
         require(config.optBoolean("synthetic")) { "Only an explicit synthetic fixture is permitted" }
         require(uri.scheme == "http" && uri.host == "127.0.0.1" && uri.port in 1024..65535 &&
@@ -46,7 +48,7 @@ class Trilium107LiveCompatibilityTest {
             .header("Authorization", token).build()).execute().use { response ->
             assertEquals(200, response.code)
             val info = JSONObject(requireNotNull(response.body).string())
-            assertEquals("0.107.0", info.getString("appVersion"))
+            assertEquals(expectedVersion, info.getString("appVersion"))
             assertEquals(dataDir.path, File(info.getString("dataDirectory")).canonicalPath)
         }
         val api = TriliumApi(base, token, client)
@@ -74,7 +76,7 @@ class Trilium107LiveCompatibilityTest {
         val parentId = "qa107p$suffix"
         val childId = "qa107n$suffix"
         val secondParentId = "qa107s$suffix"
-        val trackedNotes = listOf(childId, parentId, secondParentId)
+        val trackedNotes = mutableListOf(childId, parentId, secondParentId)
         val temp = Files.createTempDirectory("trilium107-client-$suffix").toFile()
         val filesDir = File(temp, "files").apply { mkdirs() }
         val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
@@ -113,6 +115,8 @@ class Trilium107LiveCompatibilityTest {
                 auth.authenticate(base, password, allowInsecureHttp = true, totpToken = recoveryCode)
             }.exceptionOrNull() is WrongTotpException)
 
+            val initialWatermark = api.databaseChangeId()
+            assertNotNull("Real Trilium should return a health change watermark", initialWatermark)
             api.createNote(parentId, "root", "Synthetic QA $suffix", "<p>Disposable parent</p>")
             api.createNote(secondParentId, "root", "Synthetic second $suffix", "<p>Second parent</p>")
             api.createNote(childId, parentId, "Synthetic note $suffix", "<p>Original content</p>")
@@ -177,6 +181,23 @@ class Trilium107LiveCompatibilityTest {
             assertEquals("Offline title $suffix", api.getNote(childId).title)
             assertFalse(reconnected.cachedNote(childId)!!.pending)
 
+            // A concurrent real-server change must retain both the remote and the durable local draft.
+            val localConflictHtml = "<p>Local concurrent draft $suffix</p>"
+            reconnected.saveDraft(childId, "Local conflict $suffix", localConflictHtml)
+            val remoteConflictHtml = "<p>Remote concurrent change $suffix</p>"
+            api.putContent(childId, remoteConflictHtml)
+            api.patchTitle(childId, "Remote conflict $suffix")
+            assertTrue(childId in reconnected.syncPending().conflicts)
+            assertEquals(localConflictHtml, reconnected.cachedNote(childId)?.html)
+            assertEquals(remoteConflictHtml, api.getContent(childId))
+            val conflictCopy = reconnected.saveConflictAsCopy(childId)
+            trackedNotes.add(0, conflictCopy.note.id)
+            assertEquals(0, reconnected.syncPending().pendingCount)
+            assertEquals(localConflictHtml, api.getContent(conflictCopy.note.id))
+            assertEquals(remoteConflictHtml, api.getContent(childId))
+            assertTrue("Database watermark should advance after real writes",
+                requireNotNull(api.databaseChangeId()) > requireNotNull(initialWatermark))
+
             api.deleteNote(childId)
             val missing = runCatching { api.getNote(childId) }.exceptionOrNull()
             assertTrue(missing is ApiException && missing.status == 404)
@@ -204,7 +225,7 @@ class Trilium107LiveCompatibilityTest {
             api.close()
             temp.deleteRecursively()
             File(configFile.parentFile, "kotlin-live-receipt.json").writeText(JSONObject()
-                .put("version", "0.107.0").put("testPassed", testPassed)
+                .put("version", expectedVersion).put("testPassed", testPassed)
                 .put("notes", JSONArray(trackedNotes)).put("attachmentId", attachmentId ?: JSONObject.NULL)
                 .put("cleanupErrors", JSONArray(cleanupErrors)).toString(2) + "\n")
             assertTrue("Disposable fixture cleanup failed: ${cleanupErrors.joinToString()}", cleanupErrors.isEmpty())

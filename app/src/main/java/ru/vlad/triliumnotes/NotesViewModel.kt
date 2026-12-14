@@ -123,12 +123,29 @@ class NotesViewModel(application: Application,
     fun loadResource(path: String): ResourceContent? = resources.load(path)
     suspend fun loadAttachment(note: NoteMeta): CachedAttachment = resources.loadNote(note)
     suspend fun loadLinkedAttachment(path: String): CachedAttachment = resources.loadLinkedAttachment(path)
+    suspend fun loadHandwritingPreview(note: NoteMeta): CachedAttachment? {
+        require(note.isHandwriting && !note.isProtected && !repository.isHidden(note.id))
+        val offline = !networkAvailable
+        return if (offline) resources.handwritingPreview(note, repository.cachedAttachments(note.id).orEmpty(), cacheOnly = true)
+            else services.attachments.withCatalog(note.id) { catalog ->
+                resources.handwritingPreview(repository.cachedNote(note.id)?.note ?: note, catalog)
+            }
+    }
+    /** Background-copy completion only revisits durable local bytes; it never starts another GET. */
+    suspend fun loadCachedHandwritingPreview(note: NoteMeta): CachedAttachment? {
+        require(note.isHandwriting && !note.isProtected && !repository.isHidden(note.id))
+        val catalog = checkNotNull(repository.cachedAttachments(note.id)) { "Attachment catalog has not been cached" }
+        return resources.handwritingPreview(note, catalog, cacheOnly = true)
+    }
     private var folderJob: Job? = null
     private var searchJob: Job? = null
     private var openJob: Job? = null
     private var syncJob: Job? = null
     private var activeSyncJob: Job? = null
     private var syncRequested = false
+    private var syncAfterCurrentRun = false
+    private var flushDraftVersion = -1L
+    private val deferredDraftIds = mutableSetOf<String>()
     private var editVersion = 0L
     private var navigationVersion = 0L
     private val noteHistory = mutableListOf<NoteMeta>()
@@ -147,13 +164,25 @@ class NotesViewModel(application: Application,
             for (draft in writes) {
                 try {
                     repository.saveDraft(draft.id, draft.title, draft.html)
+                    // Arm the quiet period before waking history or another explicit
+                    // flush that waits for this write and can immediately remove it.
+                    if (editVersion == draft.version) {
+                        if (draft.version <= flushDraftVersion) {
+                            repository.releaseDraftSync(draft.id)
+                            requestSync()
+                        } else {
+                            repository.debounceDraftSync(draft.id, NotesSyncScheduler.DRAFT_DEBOUNCE_MILLIS)
+                            scheduleSync()
+                        }
+                    }
                     mutable.update {
                         if (editVersion == draft.version && it.document?.note?.id == draft.id)
                             it.copy(localWritePending = false, localSaveFailed = false, error = it.error.takeUnless { _ -> it.localSaveFailed })
                         else it
                     }
-                    scheduleSync()
-                    NotesSyncScheduler.schedulePending(getApplication())
+                    // The worker may already have confirmed the durable draft.
+                    updateSavedDocument()
+                    NotesSyncScheduler.scheduleDraftPending(getApplication())
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     mutable.update {
@@ -163,19 +192,26 @@ class NotesViewModel(application: Application,
                 }
             }
         }
-        refreshFolder()
         viewModelScope.launch {
-            while (true) { syncNow(); delay(15_000) }
+            syncState.collect { sync ->
+                updateSavedDocument()
+                if (!sync.isSyncing && syncAfterCurrentRun) {
+                    syncAfterCurrentRun = false
+                    requestSync()
+                }
+            }
+        }
+        refreshFolder(preferLocal = services.offline.hasCheckpoint)
+        viewModelScope.launch {
+            while (true) { requestSync(); delay(15_000) }
         }
         viewModelScope.launch {
             var wasRunning = false
             offlineState.collect { offline ->
                 if (wasRunning && !offline.isRunning && mutable.value.document == null && mutable.value.query.isBlank()) {
-                    val folder = mutable.value.folders.last().id
-                    repository.cachedChildren(folder)?.let { items ->
-                        mutable.update { it.copy(items = items,
-                            error = if (offline.complete) null else it.error,
-                            fromCache = if (offline.complete) false else it.fromCache) }
+                    if (offline.complete && folderJob?.isActive != true) refreshFolder(preferLocal = mutable.value.folders.last().id == "root")
+                    else repository.cachedChildren(mutable.value.folders.last().id)?.let { rows ->
+                        mutable.update { it.copy(items = rows) }
                     }
                 }
                 wasRunning = offline.isRunning
@@ -183,7 +219,7 @@ class NotesViewModel(application: Application,
         }
     }
 
-    fun refreshFolder() {
+    fun refreshFolder(preferLocal: Boolean = false) {
         if (mutable.value.deletingNoteId != null || mutable.value.operationBusy) return
         val folder = mutable.value.folders.last()
         folderJob?.cancel()
@@ -198,8 +234,8 @@ class NotesViewModel(application: Application,
         }
         mutable.update { it.copy(items = cached ?: it.items, loading = cached == null,
             currentFolderNote = cachedMeta, currentFolderHasContent = knownContent) }
-        if (!networkAvailable && cached != null) {
-            mutable.update { it.copy(loading = false, error = null, fromCache = true) }
+        if (cached != null && (!networkAvailable || preferLocal)) {
+            mutable.update { it.copy(loading = false, error = null, fromCache = !networkAvailable) }
             return
         }
         folderJob = viewModelScope.launch {
@@ -263,7 +299,6 @@ class NotesViewModel(application: Application,
         openJob?.cancel()
         searchJob?.cancel()
         mutable.update { it.copy(librarySection = LibrarySection.NOTES, folders = it.folders + Folder(note.id, note.title), query = "", results = emptyList(), items = emptyList(), currentFolderNote = note, currentFolderHasContent = null, searching = false, openingNoteId = null, error = null, fromCache = false) }
-        recordOpened(note.id)
         refreshFolder()
     }
 
@@ -277,6 +312,7 @@ class NotesViewModel(application: Application,
             if (noteHistory.isNotEmpty()) open(noteHistory.removeAt(noteHistory.lastIndex), preserveHistory = true)
         } else if (mutable.value.document != null) {
             if (mutable.value.localWritePending) return
+            flushCurrentDraft()
             if (noteHistory.isNotEmpty()) {
                 open(noteHistory.removeAt(noteHistory.lastIndex), preserveHistory = true)
                 return
@@ -286,7 +322,7 @@ class NotesViewModel(application: Application,
             repository.pinDocument(null)
             mutable.update { it.copy(document = null, error = null, newNoteId = null) }
             refreshCurrentView()
-            syncNow()
+            requestSync()
         } else if (mutable.value.query.isNotEmpty()) search("")
         else if (mutable.value.librarySection != LibrarySection.NOTES) {
             mutable.update { it.copy(librarySection = LibrarySection.NOTES) }
@@ -324,6 +360,7 @@ class NotesViewModel(application: Application,
 
     private fun open(note: NoteMeta, preserveHistory: Boolean, forceRefresh: Boolean = false) {
         if (mutable.value.localWritePending || mutable.value.operationBusy || mutable.value.deletingNoteId != null || repository.isHidden(note)) return
+        if (mutable.value.document?.note?.id != note.id) flushCurrentDraft()
         repository.pinDocument(note.id)
         if (!preserveHistory) noteHistory.clear()
         val request = ++navigationVersion
@@ -335,7 +372,7 @@ class NotesViewModel(application: Application,
         // its editor; pending drafts remain authoritative on either path.
         if (cached != null && (!forceRefresh || cached.pending || !networkAvailable)) {
             mutable.update { it.copy(document = cached, loading = false, error = null, localWritePending = false, openingNoteId = null) }
-            if (!forceRefresh) recordOpened(note.id)
+            if (!forceRefresh) recordOpened(note)
             return
         }
         mutable.update { it.copy(document = null, loading = true, error = null, localWritePending = false, openingNoteId = note.id) }
@@ -345,7 +382,7 @@ class NotesViewModel(application: Application,
                 val document = repository.load(note.id)
                 if (request == navigationVersion && editVersion == editAtOpen) {
                     mutable.update { it.copy(document = document, loading = false, openingNoteId = null) }
-                    if (!forceRefresh) recordOpened(note.id)
+                    if (!forceRefresh) recordOpened(document.note)
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -463,7 +500,7 @@ class NotesViewModel(application: Application,
                 deletingNoteId = null, error = null,
             ) }
             schedulePendingChanges()
-            if (networkAvailable) syncNow()
+            if (networkAvailable) requestSync()
             refreshCurrentView()
         }
     }
@@ -486,6 +523,7 @@ class NotesViewModel(application: Application,
         val document = current.document ?: return
         if (!document.note.isEditable || !current.localWritePending || !current.localSaveFailed) return
         val version = ++editVersion
+        holdDraftSync(document.note.id)
         mutable.update { it.copy(error = null, localSaveFailed = false) }
         writes.trySend(Draft(document.note.id, document.note.title, document.html, version))
     }
@@ -497,18 +535,42 @@ class NotesViewModel(application: Application,
         val changed = before.copy(note = before.note.copy(title = title ?: before.note.title), html = html ?: before.html, pending = true)
         if (changed.note.title == before.note.title && changed.html == before.html) return
         val version = ++editVersion
+        holdDraftSync(changed.note.id)
         mutable.update { it.copy(document = changed, localWritePending = true, localSaveFailed = false, error = null) }
         writes.trySend(Draft(changed.note.id, changed.note.title, changed.html, version))
+    }
+
+    private fun holdDraftSync(noteId: String) {
+        deferredDraftIds += noteId
+        repository.holdDraftSync(noteId)
+        syncJob?.cancel()
+    }
+
+    private fun flushCurrentDraft() {
+        val noteId = mutable.value.document?.note?.id ?: return
+        flushDraftVersion = editVersion
+        syncJob?.cancel()
+        if (!mutable.value.localWritePending) {
+            repository.releaseDraftSync(noteId)
+            requestSync()
+        }
+    }
+
+    /** Explicit sync and editor completion bypass only the network quiet period. */
+    fun syncNow() {
+        flushCurrentDraft()
+        schedulePendingChanges()
+        requestSync()
     }
 
     private fun scheduleSync() {
         syncJob?.cancel()
         // Cancel only the waiting timer. A newer keystroke must never cancel a
         // request already writing the previous draft to the server.
-        syncJob = viewModelScope.launch { delay(1_200); syncNow() }
+        syncJob = viewModelScope.launch { delay(NotesSyncScheduler.DRAFT_DEBOUNCE_MILLIS); requestSync() }
     }
 
-    fun syncNow() {
+    private fun requestSync() {
         syncRequested = true
         if (activeSyncJob?.isActive == true) return
         activeSyncJob = viewModelScope.launch {
@@ -519,7 +581,10 @@ class NotesViewModel(application: Application,
     private suspend fun performSync() {
         services.uploads.refreshPendingCount()
         services.attachments.refreshPendingCount()
-        if (syncState.value.isSyncing) return
+        if (syncState.value.isSyncing) {
+            syncAfterCurrentRun = true
+            return
+        }
         if (syncState.value.pendingCount <= syncState.value.conflicts.size && uploadState.value.pendingCount == 0 && attachmentEditState.value.pendingCount == 0) return
         val pendingBefore = syncState.value.pendingCount
         try {
@@ -528,15 +593,8 @@ class NotesViewModel(application: Application,
             // Rewriting attachment references must not race a buffer owned by the editor.
             if (editingNoteId == null && !mutable.value.localWritePending && !mutable.value.operationBusy) services.attachments.syncPending()
             val result = repository.syncPending()
+            updateSavedDocument()
             val current = mutable.value.document
-            if (current != null && !mutable.value.localWritePending) {
-                val persisted = repository.cachedNote(current.note.id)
-                val sameTitle = persisted?.note?.title == current.note.title ||
-                    (current.note.title.isBlank() && persisted?.note?.title == "Без названия")
-                if (persisted != null && persisted.html == current.html && sameTitle) {
-                    mutable.update { it.copy(document = persisted) }
-                }
-            }
             if (pendingBefore > result.pendingCount && current == null && mutable.value.query.isBlank()) {
                 repository.cachedChildren(mutable.value.folders.last().id)?.let { items ->
                     mutable.update { it.copy(items = items) }
@@ -548,27 +606,42 @@ class NotesViewModel(application: Application,
         }
     }
 
+    private fun updateSavedDocument() {
+        val current = mutable.value.document ?: return
+        if (mutable.value.localWritePending) return
+        val persisted = repository.cachedNote(current.note.id) ?: return
+        val sameTitle = persisted.note.title == current.note.title ||
+            (current.note.title.isBlank() && persisted.note.title == "Без названия")
+        if (persisted.html == current.html && sameTitle)
+            mutable.update { it.copy(document = persisted) }
+    }
+
     fun appStarted() {
         networkAvailable = getApplication<Application>().hasValidatedInternet()
         mutable.update { it.copy(networkAvailable = networkAvailable) }
         NotesSyncScheduler.ensurePeriodic(getApplication())
+        refreshAfterConnection()
+    }
+
+    private fun refreshAfterConnection() {
         services.offline.refreshReadiness()
-        NotesSyncScheduler.ensureOfflineCopy(getApplication(), offlineState.value)
+        val offline = offlineState.value
+        if (offline.available && services.offline.hasCheckpoint && !offline.isRunning && offline.error == null)
+            NotesSyncScheduler.checkForChanges(getApplication())
+        else NotesSyncScheduler.ensureOfflineCopy(getApplication(), offline)
         schedulePendingChanges()
-        syncNow()
-        if (mutable.value.document == null && folderJob?.isActive != true && searchJob?.isActive != true)
-            refreshCurrentView()
+        requestSync()
+        val current = mutable.value
+        if (current.document == null && folderJob?.isActive != true && searchJob?.isActive != true) {
+            if (current.folders.last().id == "root" && current.query.isBlank() && services.offline.hasCheckpoint) refreshFolder(preferLocal = true)
+            else refreshCurrentView()
+        }
     }
     fun connectionAvailable() {
         networkAvailable = true
         mutable.update { it.copy(networkAvailable = true) }
         mutableHistory.update { it?.copy(allowRestore = true) }
-        services.offline.refreshReadiness()
-        NotesSyncScheduler.ensureOfflineCopy(getApplication(), offlineState.value)
-        schedulePendingChanges()
-        syncNow()
-        if (mutable.value.document == null && folderJob?.isActive != true && searchJob?.isActive != true)
-            refreshCurrentView()
+        refreshAfterConnection()
     }
     fun connectionUnavailable() {
         networkAvailable = false
@@ -579,7 +652,7 @@ class NotesViewModel(application: Application,
         if (mutable.value.deletingNoteId != null || mutable.value.operationBusy) return
         NotesSyncScheduler.scheduleOneTime(getApplication())
         refreshCurrentView()
-        syncNow()
+        requestSync()
     }
     fun clearError() { mutable.update { it.copy(error = null) } }
 
@@ -589,10 +662,11 @@ class NotesViewModel(application: Application,
     }
 
     fun setEditing(noteId: String, editing: Boolean) {
-        if (editing) editingNoteId = noteId
-        else if (editingNoteId == noteId) {
+        if (editing) {
+            editingNoteId = noteId
+        } else if (editingNoteId == noteId) {
             editingNoteId = null
-            syncNow()
+            flushCurrentDraft()
         }
     }
 
@@ -613,7 +687,7 @@ class NotesViewModel(application: Application,
                     withContext(Dispatchers.IO) { java.io.File(getApplication<Application>().filesDir, "capture-inbox/${segments[1]}").delete() }
                 }
                 NotesSyncScheduler.schedulePending(getApplication())
-                syncNow()
+                requestSync()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 mutable.update { it.copy(error = text(R.string.msg_upload_failed)) }
@@ -755,6 +829,9 @@ class NotesViewModel(application: Application,
                     mutableHistory.update { it?.copy(error = text(R.string.history_sync_first)) }
                     return@launch
                 }
+                // History is an explicit save boundary; the durable current draft
+                // must bypass the typing quiet period before taking its snapshot.
+                repository.releaseDraftSync(note.id)
                 repository.syncPending()
                 val current = repository.cachedNote(note.id) ?: error("Note is unavailable")
                 if (current.conflict || current.remoteMissing) {
@@ -826,7 +903,10 @@ class NotesViewModel(application: Application,
         return when (mutable.value.librarySection) {
             LibrarySection.NOTES -> emptyList()
             LibrarySection.FAVORITES -> preferences.favorites.mapNotNull(notes::get).sortedBy { it.title.lowercase() }
-            LibrarySection.RECENT -> preferences.recent.mapNotNull(notes::get)
+            LibrarySection.RECENT -> {
+                val folders = repository.cachedFolderIds() + mutable.value.folders.map { it.id }
+                preferences.recent.mapNotNull(notes::get).filterNot { it.id in folders }
+            }
         }.filterNot { it.id == "root" }
     }
     fun selectSection(section: LibrarySection) {
@@ -838,7 +918,11 @@ class NotesViewModel(application: Application,
     fun togglePin(id: String) = preferenceChange { services.libraryPreferences.togglePinned(id) }
     fun isPinned(id: String): Boolean = id in libraryPreferences.value.pinned
     fun selectSort(sort: NoteSort) = preferenceChange { services.libraryPreferences.sort(mutable.value.folders.last().id, sort) }
-    private fun recordOpened(id: String) { if (id != "root") preferenceChange { services.libraryPreferences.opened(id) } }
+    private fun isRecentNote(note: NoteMeta): Boolean = note.id != "root" && !repository.isFolder(note) &&
+        mutable.value.folders.none { it.id == note.id }
+    private fun recordOpened(note: NoteMeta) {
+        if (isRecentNote(note)) preferenceChange { services.libraryPreferences.opened(note.id) }
+    }
     private fun preferenceChange(block: suspend () -> Unit) {
         viewModelScope.launch {
             try { block() }
@@ -907,7 +991,7 @@ class NotesViewModel(application: Application,
                     items = repository.cachedChildren(folders.last().id).orEmpty(),
                     results = it.results.filterNot { note -> repository.isDeleted(note.id) }) }
                 if (mutableTrash.value != null) mutableTrash.value = repository.cachedTrash()
-                syncNow()
+                requestSync()
             }
         }
     }
@@ -942,7 +1026,7 @@ class NotesViewModel(application: Application,
     }
     fun retryAttachmentManager() {
         attachmentListOwner?.let(::openAttachmentManager)
-        syncNow()
+        requestSync()
     }
     fun closeAttachmentManager() {
         if (!mutable.value.operationBusy) { mutableAttachments.value = null; attachmentListOwner = null }
@@ -966,7 +1050,7 @@ class NotesViewModel(application: Application,
                 if (error is CancellationException) throw error
                 mutablePanelError.value = if (error is ru.vlad.triliumnotes.data.CanvasImageAttachmentException)
                     text(R.string.msg_canvas_image_attachment_trilium) else text(R.string.msg_library_failed)
-            } finally { mutable.update { it.copy(operationBusy = false) }; syncNow() }
+            } finally { mutable.update { it.copy(operationBusy = false) }; requestSync() }
         }
     }
     fun quickCreate(request: String, onHandled: () -> Unit) {
@@ -984,7 +1068,7 @@ class NotesViewModel(application: Application,
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 mutable.update { it.copy(error = text(R.string.msg_create_note_failed)) }
-            } finally { mutable.update { it.copy(operationBusy = false) }; syncNow() }
+            } finally { mutable.update { it.copy(operationBusy = false) }; requestSync() }
         }
     }
     fun saveCapture(inbox: CaptureInbox, capture: PendingCapture, title: String, parentId: String?, existingId: String?) {
@@ -1028,7 +1112,7 @@ class NotesViewModel(application: Application,
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 mutablePanelError.value = text(R.string.msg_library_failed)
-            } finally { mutable.update { it.copy(operationBusy = false) }; syncNow() }
+            } finally { mutable.update { it.copy(operationBusy = false) }; requestSync() }
         }
     }
 
@@ -1041,25 +1125,29 @@ class NotesViewModel(application: Application,
 
     fun keepConflictAsCopy() {
         val id = mutable.value.document?.note?.id ?: return
-        if (mutable.value.localWritePending || mutable.value.deletingNoteId != null) return
+        if (mutable.value.operationBusy || mutable.value.deletingNoteId != null) return
+        mutable.update { it.copy(operationBusy = true) }
         viewModelScope.launch {
             try {
+                awaitLocalWrites()
+                check(mutable.value.document?.note?.id == id)
                 val copy = repository.saveConflictAsCopy(id)
                 repository.pinDocument(copy.note.id)
                 NotesSyncScheduler.schedulePending(getApplication())
                 navigationVersion++
                 mutable.update { it.copy(document = copy, error = null) }
-                syncNow()
+                requestSync()
             } catch (error: Exception) {
-                if (error is CancellationException) throw error
+                if (error is CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
                 mutable.update { it.copy(error = text(R.string.msg_conflict_copy_failed)) }
-            }
+            } finally { mutable.update { it.copy(operationBusy = false) } }
         }
     }
 
     override fun onCleared() {
         if (services.attachmentInsertionHandler === insertionHandler) services.attachmentInsertionHandler = null
         if (services.attachments.syncGate === metadataSyncGate) services.attachments.syncGate = null
+        deferredDraftIds.forEach(repository::releaseDraftSync)
         repository.pinDocument(null)
         super.onCleared()
     }

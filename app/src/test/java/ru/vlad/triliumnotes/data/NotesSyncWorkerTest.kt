@@ -59,6 +59,8 @@ class NotesSyncWorkerTest {
     @Volatile private var includeChild = false
     @Volatile private var remoteHtml = "<p>Cached root</p>"
     @Volatile private var rootType = "text"
+    @Volatile private var changeId: Long? = null
+    @Volatile private var childVersion = "childA"
     @Volatile private var rendererBytes: ByteArray? = null
     @Volatile private var failRenderer = false
     private val requests = ConcurrentLinkedQueue<String>()
@@ -80,7 +82,9 @@ class NotesSyncWorkerTest {
                 if (request.path == "/renderer.zip") return if (failRenderer) MockResponse().setResponseCode(503)
                     else MockResponse().setBody(Buffer().write(requireNotNull(rendererBytes)))
                 return when (request.path) {
-                    "/etapi/notes/root" -> MockResponse().setBody("""{"noteId":"root","title":"Root","type":"$rootType","mime":"text/html","blobId":"versionA","childBranchIds":${if (includeChild) "[\"branch\"]" else "[]"}}""")
+                    "/api/health-check" -> changeId?.let { MockResponse().addHeader("trilium-max-entity-change-id", it)
+                        .setBody("""{"status":"ok"}""") } ?: MockResponse().setResponseCode(404)
+                    "/etapi/notes/root" -> MockResponse().setBody("""{"noteId":"root","title":"Root","type":"$rootType","mime":"text/html","blobId":"${triliumBlobId(remoteHtml)}","childBranchIds":${if (includeChild) "[\"branch\"]" else "[]"}}""")
                     "/etapi/notes/root/content" -> {
                         if (request.method == "PUT") remoteHtml = request.body.readUtf8()
                         MockResponse().setBody(remoteHtml)
@@ -93,8 +97,8 @@ class NotesSyncWorkerTest {
                         MockResponse().setBody("[]")
                     }
                     "/etapi/branches/branch" -> MockResponse().setBody("""{"branchId":"branch","parentNoteId":"root","noteId":"child","notePosition":10}""")
-                    "/etapi/notes/child" -> MockResponse().setBody("""{"noteId":"child","title":"Child","type":"text","mime":"text/html","blobId":"childA","childBranchIds":[]}""")
-                    "/etapi/notes/child/content" -> MockResponse().setBody("<p>Child</p>")
+                    "/etapi/notes/child" -> MockResponse().setBody("""{"noteId":"child","title":"Child","type":"text","mime":"text/html","blobId":"$childVersion","childBranchIds":[]}""")
+                    "/etapi/notes/child/content" -> MockResponse().setBody(if (childVersion == "childA") "<p>Child</p>" else "<p>From Mac</p>")
                     "/etapi/notes/child/attachments" -> {
                         childAttachmentsEntered?.countDown()
                         releaseChildAttachments?.await(5, TimeUnit.SECONDS)
@@ -211,7 +215,7 @@ class NotesSyncWorkerTest {
         includeChild = true
         val manager = workManager()
         NotesSyncScheduler.ensureOfflineCopy(context, services.offline.state.value)!!.result.get()
-        assertEquals(WorkInfo.State.SUCCEEDED, runPending(manager, NotesSyncScheduler.ONE_TIME_WORK_NAME).state)
+        assertEquals(WorkInfo.State.SUCCEEDED, runPending(manager, NotesSyncScheduler.CHECK_WORK_NAME).state)
         val complete = services.offline.state.value
         assertTrue(complete.available && complete.complete)
         assertEquals(2, complete.completed)
@@ -327,6 +331,38 @@ class NotesSyncWorkerTest {
             "PUT /etapi/notes/root/content", "GET /etapi/notes/root"), requests.toList())
     }
 
+    @Test fun automaticCheckCoalescesLocalWritesAndStillDownloadsConcurrentRemoteEdits() = runBlocking {
+        includeChild = true
+        changeId = 100
+        assertEquals(ListenableWorker.Result.success(), worker().doWork())
+        assertEquals("<p>Child</p>", services.repository.cachedNote("child")?.html)
+        requests.clear()
+        services.repository.saveDraft("root", "Root", "<p>From phone</p>")
+        changeId = 102
+        childVersion = "childB"
+
+        assertEquals(ListenableWorker.Result.retry(), worker().doWork())
+        assertEquals("<p>From phone</p>", remoteHtml)
+        assertEquals(0, services.repository.syncState.value.pendingCount)
+        assertFalse(requests.any { "branches" in it || "attachments" in it })
+        assertFalse(services.offline.state.value.isRunning)
+        assertEquals(ListenableWorker.Result.success(), worker(runAttemptCount = 1).doWork())
+        assertEquals("<p>From Mac</p>", services.repository.cachedNote("child")?.html)
+    }
+
+    @Test fun manualRefreshDuringLocalWritesBypassesAutomaticDeferral() = runBlocking {
+        changeId = 100
+        assertEquals(ListenableWorker.Result.success(), worker().doWork())
+        services.repository.saveDraft("root", "Root", "<p>From phone</p>")
+        services.repository.syncPending()
+        requests.clear()
+        val manual = TestListenableWorkerBuilder<NotesSyncWorker>(context)
+            .setInputData(androidx.work.workDataOf(NotesSyncScheduler.MANUAL to true))
+            .setWorkerFactory(factory).build()
+        assertEquals(ListenableWorker.Result.success(), manual.doWork())
+        assertTrue(requests.contains("GET /etapi/notes/root/attachments"))
+    }
+
     @Test fun activityResumeDoesNotRestartAnActiveCopyOrResetItsProgress() = runBlocking {
         includeChild = true
         childAttachmentsEntered = CountDownLatch(1)
@@ -367,14 +403,14 @@ class NotesSyncWorkerTest {
         assertNotNull(services.offline.state.value.error)
         assertTrue(connection.update(10, true))
         NotesSyncScheduler.ensureOfflineCopy(context, services.offline.state.value)!!.result.get()
-        val pending = manager.getWorkInfosForUniqueWork(NotesSyncScheduler.ONE_TIME_WORK_NAME).get().single()
+        val pending = manager.getWorkInfosForUniqueWork(NotesSyncScheduler.CHECK_WORK_NAME).get().single()
         repeat(3) { assertFalse(connection.update(10, true)) }
         assertTrue(connection.lost(10))
         unavailable = false
         assertTrue(connection.update(10, true))
         NotesSyncScheduler.ensureOfflineCopy(context, services.offline.state.value)!!.result.get()
-        assertEquals(pending.id, manager.getWorkInfosForUniqueWork(NotesSyncScheduler.ONE_TIME_WORK_NAME).get().single().id)
-        assertEquals(WorkInfo.State.SUCCEEDED, runPending(manager, NotesSyncScheduler.ONE_TIME_WORK_NAME).state)
+        assertEquals(pending.id, manager.getWorkInfosForUniqueWork(NotesSyncScheduler.CHECK_WORK_NAME).get().single().id)
+        assertEquals(WorkInfo.State.SUCCEEDED, runPending(manager, NotesSyncScheduler.CHECK_WORK_NAME).state)
         assertTrue(services.offline.state.value.complete)
         assertTrue(services.repository.offlineCopyAvailable)
     }

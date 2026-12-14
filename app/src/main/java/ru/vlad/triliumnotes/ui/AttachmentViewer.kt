@@ -55,9 +55,71 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.vlad.triliumnotes.data.CachedAttachment
 import ru.vlad.triliumnotes.data.NoteMeta
+import ru.vlad.triliumnotes.data.OfflineState
 import java.io.ByteArrayInputStream
 
 private enum class AttachmentRecovery { DOWNLOAD, SAVE, NONE }
+
+@Composable
+internal fun HandwritingPreview(
+    note: NoteMeta,
+    load: suspend (NoteMeta) -> CachedAttachment?,
+    modifier: Modifier = Modifier,
+    loadCached: (suspend (NoteMeta) -> CachedAttachment?)? = null,
+    cacheRefreshKey: OfflineState? = null,
+) {
+    val context = LocalContext.current
+    var attempt by remember(note.id) { mutableIntStateOf(0) }
+    var result by remember(note) { mutableStateOf<Result<CachedAttachment?>?>(null) }
+    var nextRequest by remember(note) { mutableLongStateOf(0L) }
+    var latestSuccessfulRequest by remember(note) { mutableLongStateOf(0L) }
+    fun commit(request: Long, outcome: Result<CachedAttachment?>, confirmedMissing: Boolean) {
+        if (request < latestSuccessfulRequest) return
+        if (outcome.getOrNull() != null || (outcome.isSuccess && confirmedMissing)) {
+            latestSuccessfulRequest = request
+            result = outcome
+        } else if (result?.getOrNull() == null) {
+            // Unknown/missing catalog or a failed partial copy cannot erase a readable SVG.
+            result = outcome
+        }
+    }
+    val currentLoad by rememberUpdatedState(load)
+    val currentCachedLoad by rememberUpdatedState(loadCached)
+    LaunchedEffect(note, attempt) {
+        if (result?.getOrNull() == null) result = null
+        val request = ++nextRequest
+        val outcome = try { Result.success(currentLoad(note)) }
+        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (error: Exception) { Result.failure(error) }
+        commit(request, outcome, confirmedMissing = true)
+    }
+    var observedRefresh by remember(note) { mutableStateOf(false) }
+    LaunchedEffect(note, cacheRefreshKey) {
+        // Opening the note already performs its normal online/offline lookup.
+        if (!observedRefresh) { observedRefresh = true; return@LaunchedEffect }
+        // Null denotes a copy in progress. Retain the mounted SVG until durable completion.
+        if (cacheRefreshKey == null) return@LaunchedEffect
+        val cached = currentCachedLoad ?: return@LaunchedEffect
+        val request = ++nextRequest
+        val outcome = try { Result.success(cached(note)) }
+        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (error: Exception) { Result.failure(error) }
+        commit(request, outcome, confirmedMissing = cacheRefreshKey.complete && cacheRefreshKey.error == null)
+    }
+    Column(modifier.testTag("handwriting-preview")) {
+        Text(note.title, Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.headlineMedium)
+        val preview = result?.getOrNull()
+        when {
+            preview != null -> key(note.id, note.blobId, preview) { SvgAttachment(preview) }
+            result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            else -> Column(Modifier.padding(horizontal = 22.dp)) {
+                Text(AppLanguage.get(context, if (result?.isFailure == true) R.string.handwriting_load_error else R.string.handwriting_no_preview))
+                TextButton(onClick = { attempt++ }) { Text(AppLanguage.get(context, R.string.retry)) }
+            }
+        }
+    }
+}
 
 @Composable
 fun AttachmentViewer(note: NoteMeta, loader: suspend (NoteMeta) -> CachedAttachment, modifier: Modifier = Modifier) {

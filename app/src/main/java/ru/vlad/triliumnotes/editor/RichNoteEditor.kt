@@ -156,8 +156,9 @@ fun RichNoteEditor(
         }
         val presentation = remember { EditorPresentation() }
         val latestTheme = rememberUpdatedState(theme)
+        val warmup = LocalEditorWarmup.current
         val webView = remember {
-            WebView(context).apply {
+            (warmup?.take() ?: WebView(context)).apply {
                 setBackgroundColor(colors.background.toArgb())
                 alpha = 0f
                 settings.javaScriptEnabled = true
@@ -169,6 +170,19 @@ fun RichNoteEditor(
                 isVerticalScrollBarEnabled = false
                 addJavascriptInterface(object {
                     @JavascriptInterface fun initialDocument(): String = initialDocument
+                    @JavascriptInterface fun markdownPreview(): String? {
+                        val source = initialMarkdown ?: return null
+                        return try {
+                            val extensions = listOf(
+                                org.commonmark.ext.gfm.tables.TablesExtension.create(),
+                                org.commonmark.ext.task.list.items.TaskListItemsExtension.create(),
+                                org.commonmark.ext.gfm.strikethrough.StrikethroughExtension.create(),
+                            )
+                            val parser = org.commonmark.parser.Parser.builder().extensions(extensions).build()
+                            org.commonmark.renderer.html.HtmlRenderer.builder().extensions(extensions).softbreak("<br>\n").build()
+                                .render(parser.parse(source))
+                        } catch (_: RuntimeException) { null }
+                    }
                     @JavascriptInterface fun editorReady() {
                         post {
                             if (presentation.disposed) return@post

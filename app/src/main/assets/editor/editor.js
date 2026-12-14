@@ -197,18 +197,38 @@
         return result + value.slice(position);
     }
     function sourceArea() { return document.querySelector('.ck-source-editing-area textarea'); }
+    // Each mounted document owns its timer. Bound the wait even during continuous
+    // typing, and snapshot synchronously before every handoff to Android.
+    let pendingFlush = null, deliveredRevision = 0;
+    function scheduleFlush() {
+        if (applyingSource) return;
+        dirty = true;
+        if (pendingFlush === null) pendingFlush = setTimeout(flush, 180);
+    }
+    function collectChanges() {
+        if (!ready || applyingSource) return false;
+        if (!editor && fallbackActive) {
+            if (lastHtml !== fallback.value) { lastHtml = fallback.value; htmlRevision++; }
+        } else if (dirty) {
+            const source = sourceArea();
+            const data = source ? source.value : editor.getData();
+            const html = isMarkdown ? forSavingMarkdown(data) : forSaving(data);
+            if (html !== lastHtml) { lastHtml = html; htmlRevision++; }
+            dirty = false;
+        }
+        return true;
+    }
     function snapshot() {
-        if (!ready || applyingSource) return null;
-        let html = lastHtml;
-        if (!editor && fallbackActive) html = fallback.value;
-        else if (dirty) { const source = sourceArea(); const data = source ? source.value : editor.getData(); html = isMarkdown ? forSavingMarkdown(data) : forSaving(data); }
-        if (html !== lastHtml) { lastHtml = html; htmlRevision++; }
+        if (!collectChanges()) return null;
         return JSON.stringify({html:lastHtml,title:title.value,htmlRevision,titleRevision});
     }
     function flush() {
-        const previous = htmlRevision;
-        const current = snapshot();
-        if (current && previous !== htmlRevision) PocketNative.htmlChanged(lastHtml, htmlRevision);
+        clearTimeout(pendingFlush);
+        pendingFlush = null;
+        if (collectChanges() && deliveredRevision !== htmlRevision) {
+            PocketNative.htmlChanged(lastHtml, htmlRevision);
+            deliveredRevision = htmlRevision;
+        }
     }
     function resizeTitle() { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; }
     title.addEventListener('input', () => { resizeTitle(); titleRevision++; PocketNative.titleChanged(title.value, titleRevision); });
@@ -319,6 +339,7 @@
             const value = isMarkdown ? '[' + escapeMarkdown(label) + '](' + href + ')' :
                 '<a href="' + escapeHtml(href) + '">' + escapeHtml(label) + '</a>';
             area.setRangeText(value, start, end, 'end');
+            area.dispatchEvent(new Event('input', { bubbles: true }));
             dirty = true; savedSelection = null; flush(); return true;
         }
         if (!editor) return false;
@@ -351,6 +372,7 @@
             const pattern = isMarkdown ? new RegExp('\\[(?:\\\\.|[^\\]\\n])*]\\(<?' + href + '>?\\)', 'g') :
                 new RegExp('<a\\b(?=[^>]*\\bhref=["\\\']' + href + '["\\\'])[^>]*>[\\s\\S]*?</a>', 'gi');
             area.value = area.value.replace(pattern, '');
+            area.dispatchEvent(new Event('input', { bubbles: true }));
         } else if (editor) {
             const ranges = [];
             for (const item of editor.model.createRangeIn(editor.model.document.getRoot()).getItems()) {
@@ -392,6 +414,11 @@
                 // move the same id to the previously empty half of a split paragraph.
                 let blockOwners = new Map();
                 instance.model.document.registerPostFixer(writer => {
+                    // Typing in a paragraph cannot duplicate or move a block ID.
+                    // Keep the full ownership check for splits, paste, undo and attributes.
+                    const changes = instance.model.document.differ.getChanges();
+                    if (changes.every(change => (change.type === 'insert' || change.type === 'remove') &&
+                        change.name === '$text')) return false;
                     const groups = new Map(), nextOwners = new Map();
                     const attribute = 'data-trilium-block-id';
                     for (const item of instance.model.createRangeIn(instance.model.document.getRoot()).getItems()) {
@@ -484,7 +511,9 @@
             table:{contentToolbar:isMarkdown ? ['tableColumn','tableRow','mergeTableCells'] : ['tableColumn','tableRow','mergeTableCells','tableProperties','tableCellProperties']},
             heading:{options:[{model:'paragraph',title:text.paragraph,class:'ck-heading_paragraph'}, ...[1,2,3,4,5,6].map(n =>
                 ({model:'heading'+n,view:'h'+n,title:text.heading+' '+n,class:'ck-heading_heading'+n}))]},
-            htmlSupport:{allow:[{name:/.*/,attributes:true,classes:true,styles:true}]},
+            // Trilium anchor links target empty <a id="…"></a> bookmarks.
+            // General HTML Support otherwise removes them when nearby text changes.
+            htmlSupport:{allowEmpty:['a'],allow:[{name:/.*/,attributes:true,classes:true,styles:true}]},
             link:{addTargetToExternalLinks:false,defaultProtocol:'https://'},
             list:{properties:{styles:true,startIndex:true,reversed:true}},
             root:{placeholder:text.body},
@@ -498,9 +527,13 @@
         editorPromise = loadEditorLibrary().then(createEditor).then(instance => {
             editor = instance;
             ready = true;
-            editor.model.document.on('change:data', () => { dirty = true; flush(); });
+            editor.model.document.on('change:data', scheduleFlush);
             // Source editing may only update the model when exiting; input capture flushes its raw value immediately.
             const sourcePlugin = editor.plugins.get('SourceEditing');
+            // Capture the last visual edit before the source plugin switches data providers.
+            sourcePlugin.on('change:isSourceEditingMode', (_, __, enabled) => {
+                if (enabled && dirty) flush();
+            }, { priority: 'highest' });
             const updateSource = sourcePlugin.updateEditorData.bind(sourcePlugin);
             sourcePlugin.updateEditorData = (...args) => {
                 applyingSource = true;
@@ -549,10 +582,22 @@
         if (!options.editing) { ready = true; PocketNative.editorReady(); }
     }
     if (isMarkdown) {
-        // Reuse the bundled Markdown parser rather than introducing a second renderer.
-        loadEditorLibrary().then(C => showPreview(new C.MarkdownGfmMdToHtml().parse(initial.markdown))).catch(showFallback);
+        // The native parser runs on the bridge thread. Keep the original Markdown as
+        // the sole edit source and apply the same inert preview policy as for HTML.
+        if (options.editing) initializeEditor();
+        else {
+            try {
+                const html = PocketNative.markdownPreview();
+                if (typeof html !== 'string') throw new Error('Markdown preview unavailable');
+                showPreview(html);
+            }
+            catch (error) {
+                loadEditorLibrary().then(C => showPreview(new C.MarkdownGfmMdToHtml().parse(initial.markdown))).catch(showFallback);
+            }
+        }
     } else {
         try { showPreview(initial.html); } catch (error) { showFallback(error); }
     }
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
     window.addEventListener('pagehide', flush);
 })();

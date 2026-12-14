@@ -77,9 +77,9 @@ internal fun SyncStatusControl(
         queued > 0 && sync.isSyncing -> AppLanguage.get(context, R.string.sending_count, queued)
         queued > 0 -> AppLanguage.get(context, R.string.unsent_count, queued)
         !networkAvailable -> AppLanguage.get(context, R.string.no_internet)
-        offline.isRunning && !offline.available -> initialOfflineProgressText(context, offline)
-        active -> AppLanguage.get(context, R.string.updating_notes)
+        offline.initialDownload -> initialOfflineProgressText(context, offline)
         offline.available -> AppLanguage.get(context, R.string.available_offline)
+        active -> AppLanguage.get(context, R.string.updating_notes)
         else -> AppLanguage.get(context, R.string.offline_not_ready)
     }
     val badgeCount = if (conflicts > 0) conflicts else queued
@@ -99,10 +99,12 @@ internal fun SyncStatusControl(
                 Text(if (badgeCount > 99) "99+" else badgeCount.toString())
             }
         }) {
+            // A ready copy can refresh in the background without looking like an unsent edit.
+            // Pending uploads and downloads without a ready copy still show progress.
             val showProgress = networkAvailable && conflicts == 0 && !hasAlert &&
-                (if (queued > 0) sync.isSyncing else active)
+                (if (queued > 0) sync.isSyncing else active && !offline.available)
             if (showProgress) {
-                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = tint)
+                CircularProgressIndicator(Modifier.size(22.dp).testTag("sync-status-progress"), strokeWidth = 2.dp, color = tint)
             } else Icon(icon, contentDescription = null, tint = tint)
         }
     }
@@ -114,7 +116,7 @@ internal fun SyncStatusControl(
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!networkAvailable) Text(AppLanguage.get(context, R.string.no_internet_message))
-                    if (offline.isRunning && !offline.available) Text(initialOfflineProgressText(context, offline))
+                    if (offline.initialDownload) Text(initialOfflineProgressText(context, offline))
                     else if (offline.isRunning) Text(AppLanguage.get(context, R.string.updating_offline))
                     else if (offline.available) Text(AppLanguage.get(context, R.string.notes_available_offline))
                     else Text(AppLanguage.get(context, R.string.offline_not_downloaded))
@@ -194,7 +196,7 @@ internal fun PendingNoteStatusControl(
 @Composable
 internal fun InitialOfflineProgress(offline: OfflineState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    if (offline.isRunning && !offline.available) {
+    if (offline.initialDownload) {
         Text(initialOfflineProgressText(context, offline), modifier.testTag("offline-progress"),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

@@ -246,7 +246,7 @@ class Release060AcceptanceTest {
         val document = NoteDocument(alpha, "<p>Before After</p>")
         compose.setContent { NotesTheme {
             EditorScreen(NotesScreenState(document = document, loading = false), document, SyncState(),
-                {}, {}, { html.set(it) }, {}, {}, linkCandidates = listOf(beta))
+                {}, {}, { html.set(it) }, {}, {}, linkCandidates = { listOf(beta) })
         } }
         compose.waitUntil(30_000) { js("Boolean(window.pocket?.ready)") == "true" }
         compose.onNodeWithContentDescription(label(R.string.edit_note)).performClick()

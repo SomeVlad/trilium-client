@@ -79,6 +79,7 @@ class LazyReaderLifecycleTest {
         } }
         readerReady()
         assertEquals("false", js("Boolean(window.pocket.editor)"))
+        assertEquals("undefined", js("typeof window.CKEDITOR").trim('"'))
         assertEquals("\"Markdown reader\"", js("document.querySelector('#preview h1').textContent"))
         assertEquals("1", js("document.querySelectorAll('#preview table').length"))
         assertEquals("\"one\"", js("document.querySelector('#preview td').textContent.trim()"))
@@ -154,6 +155,31 @@ class LazyReaderLifecycleTest {
         assertEquals("false", js("document.activeElement.isContentEditable"))
         assertEquals(original, snapshot())
         assertEquals(0, writes.get())
+    }
+
+    @Test fun rapidEditsCoalesceWithoutLosingAnImmediateSnapshotOrDuplicatingTheWrite() {
+        val saves = ConcurrentLinkedQueue<String>()
+        compose.setContent { MaterialTheme {
+            RichNoteEditor("burst", "<p>before</p>", modifier = Modifier.fillMaxSize(), onHtmlChanged = { saves.add(it) })
+        } }
+        compose.waitUntil(30_000) { js("Boolean(window.pocket?.editor)") == "true" }
+        val result = js("""(()=>{
+            const editor = window.pocket.editor, model = editor.model;
+            const getData = editor.getData.bind(editor);
+            let reads = 0;
+            editor.getData = () => { reads++; return getData(); };
+            for (const c of '123456789') model.change(w => w.insertText(c, model.document.getRoot().getChild(0), 'end'));
+            const before = reads;
+            const html = JSON.parse(window.pocket.snapshot()).html;
+            window.pocket.flush(); window.pocket.flush();
+            return [before, reads, html.includes('before123456789')];
+        })()""")
+        assertEquals("[0,1,true]", result)
+        compose.waitUntil(5_000) { saves.size == 1 }
+        js("window.pocket.editor.setData('<p>next edit</p>')")
+        compose.waitUntil(5_000) { saves.size >= 2 }
+        assertEquals(2, saves.size)
+        assertTrue(saves.last().contains("next edit"))
     }
 
     private fun readerReady() {
