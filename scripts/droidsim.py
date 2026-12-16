@@ -60,7 +60,7 @@ def main():
     if not cli or not adb:
         parser.error("add Android CLI and Android SDK platform-tools to PATH")
     classes = args.classes or (SMOKE if args.smoke else SUITE)
-    minimum = len(classes) if args.classes else (22 if args.smoke else 244)
+    minimum = len(classes) if args.classes else (22 if args.smoke else 247)
     tests = ",".join(PACKAGE + "." + name for name in classes)
     if not re.fullmatch(r"[a-zA-Z0-9_.,#]+", tests):
         parser.error("invalid test name")

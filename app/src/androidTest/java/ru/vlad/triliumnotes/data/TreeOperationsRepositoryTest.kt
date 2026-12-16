@@ -61,6 +61,19 @@ class TreeOperationsRepositoryTest {
         }
     }
 
+    @Test fun protectedCopyShellCannotDiscardTheLocalEdit() = runBlocking {
+        val repository = NotesRepository(context, api())
+        hydrate(repository)
+        val id = repository.copySubtree("childAAA", "targetAA").note.id
+        repository.saveDraft(id, "Local", "Only on this device")
+        fake.protectedId = id
+        assertTrue(id in repository.syncPending().conflicts)
+        assertEquals("", fake.notes.getValue(id).body)
+        assertEquals("", repository.cachedNote(id)?.html)
+        val recovered = repository.saveConflictAsCopy(id, allowUnprotectedCopy = true)
+        assertEquals("Only on this device", recovered.html)
+    }
+
     @Test fun offlineMovePreservesIdsDraftAndBothPhasesRetryWithoutDuplicateOrOrphan() = runBlocking {
         var repository = NotesRepository(context, api())
         hydrate(repository)
@@ -506,6 +519,7 @@ class TreeOperationsRepositoryTest {
             var body: String = "", var binary: ByteArray = byteArrayOf())
         data class Attachment(val id: String, val ownerId: String, var title: String,
             val mime: String, val role: String, val position: Int, var bytes: ByteArray = byteArrayOf())
+        var protectedId: String? = null
         val notes = linkedMapOf("root" to Note("Root", "book"), "folderAA" to Note("Folder", body = "Folder body"),
             "targetAA" to Note("Target", "book"), "childAAA" to Note("Child", body = "Child body"))
         val branches = linkedMapOf("root_folderAA" to TreeBranch("root_folderAA", "folderAA", "root", position = 10),
@@ -532,7 +546,7 @@ class TreeOperationsRepositoryTest {
             val note = requireNotNull(notes[id])
             return JSONObject().put("noteId", id).put("title", note.title).put("type", note.type).put("mime", note.mime)
                 .put("blobId", "blob-$id").put("utcDateModified", "2026-10-28T00:00:00Z")
-                .put("isProtected", false).put("parentNoteIds", JSONArray(parents(id)))
+                .put("isProtected", id == protectedId).put("parentNoteIds", JSONArray(parents(id)))
                 .put("childBranchIds", JSONArray(branches.values.filter { it.parentId == id && it.noteId !in deleted }.map { it.id }))
                 .put("attributes", JSONArray(attributes.values.filter { it.optString("noteId") == id }))
         }

@@ -66,6 +66,7 @@ data class NotesScreenState(
     val networkAvailable: Boolean = true,
     val deletingNoteId: String? = null,
     val editorEpoch: Long = 0,
+    val protectedEditorId: String? = null,
     val operationBusy: Boolean = false,
     val uploadStaging: Boolean = false,
     val librarySection: LibrarySection = LibrarySection.NOTES,
@@ -149,7 +150,9 @@ class NotesViewModel(application: Application,
     private var editVersion = 0L
     private var navigationVersion = 0L
     private val noteHistory = mutableListOf<NoteMeta>()
-    private data class Draft(val id: String, val title: String, val html: String, val version: Long)
+    private data class Draft(val note: NoteMeta, val html: String, val version: Long) {
+        val id get() = note.id
+    }
     // Navigation is held until the latest draft is durable, so only the newest
     // pending edit for the currently open note needs to wait behind a disk write.
     private val writes = Channel<Draft>(Channel.CONFLATED)
@@ -163,7 +166,7 @@ class NotesViewModel(application: Application,
         viewModelScope.launch {
             for (draft in writes) {
                 try {
-                    repository.saveDraft(draft.id, draft.title, draft.html)
+                    repository.saveDraft(draft.id, draft.note.title, draft.html, openedNote = draft.note)
                     // Arm the quiet period before waking history or another explicit
                     // flush that waits for this write and can immediately remove it.
                     if (editVersion == draft.version) {
@@ -525,7 +528,7 @@ class NotesViewModel(application: Application,
         val version = ++editVersion
         holdDraftSync(document.note.id)
         mutable.update { it.copy(error = null, localSaveFailed = false) }
-        writes.trySend(Draft(document.note.id, document.note.title, document.html, version))
+        writes.trySend(Draft(document.note, document.html, version))
     }
 
     private fun edit(title: String? = null, html: String? = null) {
@@ -537,7 +540,7 @@ class NotesViewModel(application: Application,
         val version = ++editVersion
         holdDraftSync(changed.note.id)
         mutable.update { it.copy(document = changed, localWritePending = true, localSaveFailed = false, error = null) }
-        writes.trySend(Draft(changed.note.id, changed.note.title, changed.html, version))
+        writes.trySend(Draft(changed.note, changed.html, version))
     }
 
     private fun holdDraftSync(noteId: String) {
@@ -608,8 +611,15 @@ class NotesViewModel(application: Application,
 
     private fun updateSavedDocument() {
         val current = mutable.value.document ?: return
-        if (mutable.value.localWritePending) return
         val persisted = repository.cachedNote(current.note.id) ?: return
+        if (persisted.note.isProtected && !current.note.isProtected) {
+            mutable.update {
+                if (editingNoteId == current.note.id || it.localWritePending) it.copy(protectedEditorId = current.note.id)
+                else it.copy(document = persisted, protectedEditorId = null, editorEpoch = it.editorEpoch + 1)
+            }
+            return
+        }
+        if (mutable.value.localWritePending) return
         val sameTitle = persisted.note.title == current.note.title ||
             (current.note.title.isBlank() && persisted.note.title == "Без названия")
         if (persisted.html == current.html && sameTitle)
@@ -667,6 +677,7 @@ class NotesViewModel(application: Application,
         } else if (editingNoteId == noteId) {
             editingNoteId = null
             flushCurrentDraft()
+            updateSavedDocument()
         }
     }
 
@@ -1123,7 +1134,7 @@ class NotesViewModel(application: Application,
         return html.text().isNotBlank() || html.select("img,table,hr,input,svg,math,canvas,iframe,video,audio,object,embed,oembed,script,[data-url],[data-embed-type]").isNotEmpty()
     }
 
-    fun keepConflictAsCopy() {
+    fun keepConflictAsCopy(allowUnprotectedCopy: Boolean = false) {
         val id = mutable.value.document?.note?.id ?: return
         if (mutable.value.operationBusy || mutable.value.deletingNoteId != null) return
         mutable.update { it.copy(operationBusy = true) }
@@ -1131,7 +1142,7 @@ class NotesViewModel(application: Application,
             try {
                 awaitLocalWrites()
                 check(mutable.value.document?.note?.id == id)
-                val copy = repository.saveConflictAsCopy(id)
+                val copy = repository.saveConflictAsCopy(id, allowUnprotectedCopy)
                 repository.pinDocument(copy.note.id)
                 NotesSyncScheduler.schedulePending(getApplication())
                 navigationVersion++

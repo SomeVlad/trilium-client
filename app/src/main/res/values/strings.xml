@@ -127,6 +127,7 @@
     <string name="done">"Готово"</string>
     <string name="edit_note">"Редактировать заметку"</string>
     <string name="conflict_remote_missing">"Сервер не нашёл заметку или её папку. Ваши данные сохранены на телефоне. Копия появится в корне заметок."</string>
+    <string name="conflict_protected">На сервере включена защита. Ваш черновик сохранён на телефоне. Копия будет синхронизирована без защиты.</string>
     <string name="conflict_remote_changed">"На сервере заметка изменилась. Ваш текст сохранён отдельно на телефоне."</string>
     <string name="save_copy">"Сохранить копию"</string>
     <string name="diagram_source">"Исходный текст диаграммы"</string>

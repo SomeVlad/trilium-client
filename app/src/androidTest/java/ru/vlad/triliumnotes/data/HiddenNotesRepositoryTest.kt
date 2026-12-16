@@ -5,7 +5,11 @@ import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.testApplication
 import android.content.Context
 import android.content.ContextWrapper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -24,6 +28,9 @@ class HiddenNotesRepositoryTest {
     private lateinit var temp: File
     private lateinit var context: Context
     private var offlineSearch = false
+    private val bodyStarted = CountDownLatch(1)
+    private val resumeBody = CountDownLatch(1)
+    @Volatile private var pauseBody = false
     private var failedHiddenBranch = false
     private var hiddenMetadataRequests = 0
     private var createRequests = 0
@@ -84,6 +91,10 @@ class HiddenNotesRepositoryTest {
                 }
                 val id = path.removePrefix("/etapi/notes/").substringBefore('/')
                 if (id == "_hidden") hiddenMetadataRequests++
+                if (pauseBody && path == "/etapi/notes/movedNote/content") {
+                    bodyStarted.countDown()
+                    check(resumeBody.await(10, TimeUnit.SECONDS))
+                }
                 val found = metadata[id] ?: return MockResponse().setResponseCode(404)
                 return if (path.endsWith("/content")) MockResponse().setBody("<p>query cached</p>") else ok(found)
             }
@@ -94,6 +105,60 @@ class HiddenNotesRepositoryTest {
     @After fun stop() { server.shutdown(); temp.deleteRecursively() }
     private fun ok(value: JSONObject) = MockResponse().setBody(value.toString())
     private fun repository() = NotesRepository(context, TriliumApi(server.url("/").toString(), "test-token"))
+
+    @Test fun protectionRevokesIndexedBodiesAndSurvivesRestart() = runBlocking {
+        val repo = repository()
+        val id = "movedNote"
+        assertTrue(repo.searchResult("cached", cacheOnly = true).notes.any { it.id == id })
+        metadata.getValue(id).put("isProtected", true).put("title", "Locked")
+        repo.listChildrenResult("root")
+        for (copy in listOf(repo, repository())) {
+            val locked = requireNotNull(copy.cachedNote(id))
+            assertTrue(locked.note.isProtected)
+            assertEquals("", locked.html)
+            assertTrue(copy.cachedVisibleDocuments().none { it.note.id == id })
+            assertTrue(copy.searchResult("cached", cacheOnly = true).notes.none { it.id == id })
+        }
+        metadata.getValue(id).put("isProtected", false)
+        repo.listChildrenResult("root")
+        assertNull(repo.cachedNote(id))
+        assertEquals("<p>query cached</p>", repo.load(id).html)
+    }
+
+    @Test fun protectionDuringSyncPreservesDraftWithoutPublishingOrIndexingIt() = runBlocking {
+        val repo = repository()
+        val id = "movedNote"
+        repo.saveDraft(id, "Local title", "<p>UniqueDraft</p>")
+        pauseBody = true
+        val syncing = async(Dispatchers.IO) { repo.syncPending() }
+        try {
+            assertTrue(bodyStarted.await(5, TimeUnit.SECONDS))
+            metadata.getValue(id).put("isProtected", true).put("title", "Locked")
+            assertFalse(repo.listChildrenResult("root").fromCache)
+        } finally {
+            resumeBody.countDown()
+        }
+        assertTrue(id in syncing.await().conflicts)
+        val reopened = repository()
+        val locked = requireNotNull(reopened.cachedNote(id))
+        assertEquals("Locked", locked.note.title)
+        assertTrue(locked.conflict && locked.note.isProtected)
+        assertEquals("", locked.html)
+        assertTrue(reopened.searchResult("UniqueDraft", cacheOnly = true).notes.isEmpty())
+        assertTrue(reopened.searchResult("Local title", cacheOnly = true).notes.isEmpty())
+        metadata.remove(id)
+        assertTrue(reopened.searchResult("UniqueDraft").notes.none { it.id == id })
+        reopened.syncPending()
+        repeat(server.requestCount) { assertEquals("GET", server.takeRequest().method) }
+        try {
+            reopened.saveConflictAsCopy(id)
+            fail("A protected conflict requires explicit confirmation")
+        } catch (_: IllegalArgumentException) { }
+        val copy = reopened.saveConflictAsCopy(id, allowUnprotectedCopy = true)
+        assertFalse(copy.note.isProtected)
+        assertEquals("<p>UniqueDraft</p>", copy.html)
+        assertEquals("", reopened.cachedNote(id)?.html)
+    }
 
     @Test fun cachedSearchTracksDraftReplacementAndDeletion() = runBlocking {
         val repo = repository()

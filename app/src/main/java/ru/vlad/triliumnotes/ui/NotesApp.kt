@@ -183,7 +183,7 @@ fun NotesApp(model: NotesViewModel, onConnectionSettings: () -> Unit = {},
                 EditorScreen(state, document, sync, onBack = model::back,
                     onTitleChanged = { model.editTitle(document.note.id, it) },
                     onHtmlChanged = { model.editHtml(document.note.id, it) },
-                    onSync = model::syncNow, onKeepConflictAsCopy = model::keepConflictAsCopy,
+                    onSync = model::syncNow, onKeepConflictAsCopy = { model.keepConflictAsCopy(document.note.isProtected) },
                     onOpenNote = model::openById, onOpenLink = ::openLink,
                     resourceLoader = { path -> model.loadResource(path)?.let { EditorResource(it.mimeType, it.bytes) } },
                     attachmentLoader = model::loadAttachment, handwritingLoader = model::loadHandwritingPreview,
@@ -826,6 +826,9 @@ internal fun EditorScreen(
             after()
         }
     }
+    LaunchedEffect(state.protectedEditorId, editing, state.operationBusy, flushing) {
+        if (editing && state.protectedEditorId == document.note.id) finishEditing()
+    }
     val latestFinish = rememberUpdatedState<(()->Unit)->Unit> { after -> finishEditing(after) }
     DisposableEffect(editorHandoff) {
         val action: (()->Unit)->Unit = { after -> latestFinish.value(after) }
@@ -951,11 +954,14 @@ internal fun EditorScreen(
                 AttachmentUploadStatus(uploadState, onSync, enabled = !state.operationBusy)
             }
             if (conflict) {
-                MessageCard(if (document.remoteMissing)
-                    stringResource(R.string.conflict_remote_missing)
-                    else stringResource(R.string.conflict_remote_changed),
+                MessageCard(stringResource(when {
+                    document.note.isProtected || state.protectedEditorId == document.note.id -> R.string.conflict_protected
+                    document.remoteMissing -> R.string.conflict_remote_missing
+                    else -> R.string.conflict_remote_changed
+                }),
                     stringResource(R.string.save_copy),
-                    if (state.operationBusy || flushing) null else ({ finishEditing(onKeepConflictAsCopy) }), Modifier.padding(horizontal = 20.dp))
+                    if (state.operationBusy || flushing || state.localWritePending || state.protectedEditorId == document.note.id)
+                        null else ({ finishEditing(onKeepConflictAsCopy) }), Modifier.padding(horizontal = 20.dp))
             }
             state.error?.takeUnless { editing && localSaveFailed }?.let {
                 MessageCard(it, action = stringResource(R.string.retry_save),

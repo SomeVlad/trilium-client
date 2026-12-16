@@ -238,7 +238,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
     /** Strict background fetch: preserve pending edits and reuse unchanged bodies. */
     suspend fun prefetch(note: NoteMeta): NoteDocument? {
         if (isHidden(note)) return null
-        if (isDeleted(note.id)) rememberVisibilityMetadata(listOf(note))
+        if (note.isProtected || isDeleted(note.id)) rememberVisibilityMetadata(listOf(note))
         if (note.id == activeDocumentId) return cachedNote(note.id)
         val snapshot = store
         val old = snapshot.notes[note.id]
@@ -283,10 +283,15 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
             val results = api.search(trimmed)
             rememberVisibilityMetadata(results)
             val snapshot = store
-            val merged = results.map { meta -> snapshot.pending[meta.id]?.let { meta.copy(title = it.title) } ?: meta }
+            val merged = results.map { meta ->
+                val stored = snapshot.notes[meta.id]?.meta
+                if (stored?.isProtected == true) stored
+                else snapshot.pending[meta.id]?.let { meta.copy(title = it.title) } ?: meta
+            }
                 .associateByTo(linkedMapOf()) { it.id }
             snapshot.pending.values.filter { draft ->
-                draft.title.contains(trimmed, ignoreCase = true) || draft.html.contains(trimmed, ignoreCase = true)
+                snapshot.notes[draft.noteId]?.meta?.isProtected == false &&
+                    (draft.title.contains(trimmed, ignoreCase = true) || draft.html.contains(trimmed, ignoreCase = true))
             }.forEach { draft ->
                 snapshot.notes[draft.noteId]?.let { merged[draft.noteId] = it.meta.copy(title = draft.title) }
             }
@@ -312,7 +317,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
                 ensureActive()
                 val meta = note.meta
                 if (meta.id in deleted || visible.isHidden(meta.id)) return@mapNotNull null
-                val draft = snapshot.pending[meta.id]
+                val draft = if (meta.isProtected) null else snapshot.pending[meta.id]
                 val title = draft?.title ?: meta.title
                 val html = draft?.html ?: note.html
                 if (!matches(title) && (meta.isProtected || html == null || !matches(html))) return@mapNotNull null
@@ -323,13 +328,14 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
     }
 
     /** Returns only after the complete draft and outbox entry are on disk. */
-    suspend fun saveDraft(noteId: String, title: String, html: String): NoteDocument {
+    suspend fun saveDraft(noteId: String, title: String, html: String, openedNote: NoteMeta? = null): NoteDocument {
         change { next ->
             require(noteId !in deletionClosure(next)) { "Note is deleted" }
             val stored = next.notes[noteId] ?: error("Open the note first")
-            require(stored.meta.isEditable) {
-                "This note cannot be edited"
-            }
+            // The final flush from a previously editable WebView can arrive after protection.
+            // Keep those bytes only in the local conflict, never as the protected body.
+            val flushingProtected = stored.meta.isProtected && openedNote?.id == noteId && openedNote.isEditable
+            require(stored.meta.isEditable || flushingProtected) { "This note cannot be edited" }
             require(stored.html != null) { "Load the note content first" }
             val old = next.pending[noteId]
             next.counter++
@@ -345,9 +351,9 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
                 baseTitle = if (old?.kind == "create") old.baseTitle else old?.baseTitle ?: stored.meta.title,
                 baseHash = if (old?.kind == "create") old.baseHash else old?.baseHash ?: sha256Hex(stored.html),
                 revision = next.counter,
-                conflict = old?.conflict ?: false,
-                noteType = old?.noteType ?: stored.meta.type,
-                noteMime = old?.noteMime ?: stored.meta.mime,
+                conflict = flushingProtected || old?.conflict == true,
+                noteType = old?.noteType ?: openedNote?.type ?: stored.meta.type,
+                noteMime = old?.noteMime ?: openedNote?.mime ?: stored.meta.mime,
                 remoteMissing = old?.remoteMissing ?: false,
             )
         }
@@ -980,6 +986,10 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
             operation.copyNodes.forEach { node ->
                 val remote = requireNotNull(remoteNotes[node.id])
                 val old = next.notes[node.id] ?: return@forEach
+                if (remote.isProtected || old.meta.isProtected) {
+                    if (remote.isProtected) next.recordServerNote(remote, "")
+                    return@forEach
+                }
                 next.notes[node.id] = old.copy(meta = remote)
                 val pending = next.pending[node.id]
                 if (pending?.kind == "create") {
@@ -1126,13 +1136,16 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
     }
 
     /** Stages a separate note and clears the conflicted draft in one atomic disk write. */
-    suspend fun saveConflictAsCopy(noteId: String): NoteDocument = attachmentReplay.withLock {
+    suspend fun saveConflictAsCopy(noteId: String, allowUnprotectedCopy: Boolean = false): NoteDocument = attachmentReplay.withLock {
         val copyId = newId()
         val branchId = newId()
         change { next ->
             val pending = next.pending[noteId]
                 ?: error("No pending edit")
             require(pending.conflict) { "No conflict found" }
+            require(allowUnprotectedCopy || next.notes[noteId]?.meta?.isProtected != true) {
+                "Confirm creating an unprotected copy"
+            }
             val parentId = if (pending.remoteMissing) "root" else
                 pending.parentId ?: error("Unknown parent note")
             require(noteId !in deletionClosure(next) && parentId !in deletionClosure(next)) { "Note is deleted" }
@@ -1157,19 +1170,27 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
         requireNotNull(document(store, copyId))
     }
 
+    private fun Store.canPublish(draft: Pending): Boolean {
+        val current = pending[draft.noteId] ?: return false
+        return current.revision == draft.revision && current.kind == draft.kind && !current.conflict &&
+            notes[draft.noteId]?.meta?.isProtected == false
+    }
+
     private suspend fun syncCreate(pending: Pending) {
         val existing = try {
             api.getNote(pending.noteId)
         } catch (error: ApiException) {
             if (error.status == 404) null else throw error
         }
-        if (!draftSyncReady(pending.noteId) || store.pending[pending.noteId]?.revision != pending.revision) return
+        if (!draftSyncReady(pending.noteId) || !store.canPublish(pending)) return
         val remote: NoteMeta
         val remoteHtml: String
         if (existing == null) {
             val title = serverTitle(pending.title)
             if (!markCreateAttempt(pending, title)) return
-            val staged = store.notes[pending.noteId]?.meta ?: return
+            val snapshot = store
+            if (!snapshot.canPublish(pending)) return
+            val staged = snapshot.notes[pending.noteId]?.meta ?: return
             remote = try { api.createNote(pending.noteId,
                 requireNotNull(pending.parentId), title, pending.html, staged.type, staged.mime) }
             catch (error: ApiException) {
@@ -1179,6 +1200,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
             }
             remoteHtml = pending.html
         } else {
+            if (existing.isProtected) return markConflict(pending.noteId, existing, "")
             val html = api.getContent(pending.noteId)
             val matchesCurrent = existing.title == serverTitle(pending.title) && html == pending.html
             val matchesAttempt = existing.title == pending.baseTitle && sha256Hex(html) == pending.baseHash
@@ -1234,10 +1256,10 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
         }
         // A fresh keystroke can arrive while the remote baseline is being read.
         // Leave that newer draft intact and let its quiet-period upload retry.
-        if (!draftSyncReady(pending.noteId) || store.pending[pending.noteId]?.revision != pending.revision ||
-            store.pending[pending.noteId]?.kind !in setOf("update", "copy-update") || isDeleted(pending.noteId)) return
+        if (!draftSyncReady(pending.noteId) || isDeleted(pending.noteId) || !store.canPublish(pending)) return
         if (remoteHtml != pending.html) api.putContent(pending.noteId, pending.html)
-        if (isDeleted(pending.noteId)) return
+        if (isDeleted(pending.noteId) || store.notes[pending.noteId]?.meta?.isProtected != false ||
+            store.pending[pending.noteId]?.conflict != false) return
         if (remote.title != serverTitle(pending.title)) api.patchTitle(pending.noteId, serverTitle(pending.title))
         val confirmed = api.getNote(pending.noteId)
         val confirmedHtml = verifiedBody(confirmed, pending.html)
@@ -1270,7 +1292,14 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
 
     private fun Store.recordServerNote(note: NoteMeta, html: String?) {
         if (notes[note.id]?.meta?.childBranchIds != note.childBranchIds) completeChildren -= note.id
-        notes[note.id] = StoredNote(note, html)
+        if (note.isProtected) {
+            val draft = pending[note.id]?.takeUnless { it.kind == "delete" || it.kind == "restore" }
+            if (notes[note.id]?.meta?.isProtected == false || draft?.conflict == false) {
+                counter++ // Notify a pinned editor and invalidate an in-flight upload.
+                if (draft != null) pending[note.id] = draft.copy(conflict = true, revision = counter)
+            }
+        }
+        notes[note.id] = StoredNote(note, if (note.isProtected) "" else html)
     }
 
     /** The note itself may have finished syncing before its staged file received a 404. */
@@ -1296,8 +1325,8 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
     private suspend fun markCreateAttempt(snapshot: Pending, title: String): Boolean {
         var marked = false
         change { next ->
-            if (snapshot.noteId in deletionClosure(next)) return@change
-            next.pending[snapshot.noteId]?.takeIf { it.kind == "create" }?.let { current ->
+            if (snapshot.noteId in deletionClosure(next) || !next.canPublish(snapshot)) return@change
+            next.pending[snapshot.noteId]?.let { current ->
                 marked = true
                 next.pending[snapshot.noteId] = current.copy(
                     baseTitle = title, baseHash = sha256Hex(snapshot.html),
@@ -1309,8 +1338,9 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
 
     private suspend fun commitCreated(snapshot: Pending, remote: NoteMeta, html: String) {
         change { next ->
-            if (snapshot.noteId in next.deleted) return@change
+            if (snapshot.noteId in next.deleted || next.notes[snapshot.noteId]?.meta?.isProtected == true) return@change
             next.recordServerNote(remote, html)
+            if (remote.isProtected) return@change
             snapshot.parentId?.let { parentId ->
                 val children = next.children[parentId].orEmpty()
                 if (children.none { it.note.id == snapshot.noteId }) {
@@ -1341,7 +1371,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
 
     private suspend fun markConflict(noteId: String, remote: NoteMeta, html: String) {
         change { next ->
-            if (noteId in next.deleted) return@change
+            if (noteId in next.deleted || (next.notes[noteId]?.meta?.isProtected == true && !remote.isProtected)) return@change
             next.recordServerNote(remote, html)
             next.pending[noteId]?.let { next.pending[noteId] = it.copy(conflict = true) }
         }
@@ -1349,7 +1379,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
 
     private suspend fun commitSynced(snapshot: Pending, remote: NoteMeta, html: String) {
         change { next ->
-            if (snapshot.noteId in next.deleted) return@change
+            if (snapshot.noteId in next.deleted || next.notes[snapshot.noteId]?.meta?.isProtected == true) return@change
             next.recordServerNote(remote, html)
             val current = next.pending[snapshot.noteId]
             if (current != null && current.revision == snapshot.revision) {
@@ -1415,9 +1445,14 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
             if (meta.id in next.deleted) return@forEach
             val old = next.notes[meta.id]
             if (old?.meta?.childBranchIds != meta.childBranchIds) next.completeChildren -= meta.id
-            // Topology can change without changing the cached body's edit baseline.
-            next.notes[meta.id] = if (old?.html == null) StoredNote(meta, null)
-                else old.copy(meta = old.meta.copy(parentNoteIds = meta.parentNoteIds, childBranchIds = meta.childBranchIds))
+            when {
+                meta.isProtected -> next.recordServerNote(meta, "")
+                old?.meta?.isProtected == true && meta.id in next.pending -> Unit
+                old?.html == null || old.meta.isProtected -> next.notes[meta.id] = StoredNote(meta, null)
+                // A topology change alone must preserve the edit baseline.
+                else -> next.notes[meta.id] = old.copy(meta = old.meta.copy(
+                    parentNoteIds = meta.parentNoteIds, childBranchIds = meta.childBranchIds))
+            }
         } }
     }
 
@@ -1434,8 +1469,8 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
         val html = stored.html ?: return null
         val pending = snapshot.pending[noteId]
         return NoteDocument(
-            note = if (pending == null) stored.meta else stored.meta.copy(title = pending.title),
-            html = pending?.html ?: html,
+            note = if (pending == null || stored.meta.isProtected) stored.meta else stored.meta.copy(title = pending.title),
+            html = if (stored.meta.isProtected) "" else pending?.html ?: html,
             pending = pending != null,
             conflict = pending?.conflict == true,
             remoteMissing = pending?.remoteMissing == true,
@@ -1444,15 +1479,21 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
 
     private fun withDrafts(snapshot: Store, parentId: String, children: List<TreeItem>): List<TreeItem> {
         val existing = children.map { item ->
+            val cached = snapshot.notes[item.note.id]?.meta
             val pending = snapshot.pending[item.note.id]
-            if (pending == null) item else item.copy(note = item.note.copy(title = pending.title))
+            when {
+                cached?.isProtected == true -> item.copy(note = cached)
+                pending != null && !item.note.isProtected -> item.copy(note = item.note.copy(title = pending.title))
+                else -> item
+            }
         }
         val known = existing.mapTo(mutableSetOf()) { it.note.id }
         val local = snapshot.pending.values.filter {
             it.kind == "create" && it.parentId == parentId && it.noteId !in known &&
                 snapshot.treePending.values.none { operation -> operation.kind == "move" && operation.noteId == it.noteId && operation.fromParentId == parentId }
         }.sortedBy { it.revision }.mapIndexed { index, pending ->
-            val meta = requireNotNull(snapshot.notes[pending.noteId]).meta.copy(title = pending.title)
+            val stored = requireNotNull(snapshot.notes[pending.noteId]).meta
+            val meta = if (stored.isProtected) stored else stored.copy(title = pending.title)
             TreeItem(requireNotNull(pending.branchId), meta, "", Int.MAX_VALUE - 1000 + index, false)
         }
         return existing + local

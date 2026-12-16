@@ -127,6 +127,7 @@
     <string name="done">"Done"</string>
     <string name="edit_note">"Edit note"</string>
     <string name="conflict_remote_missing">"The server could not find the note or its folder. Your data is saved on your phone. A copy will appear at the root of your notes."</string>
+    <string name="conflict_protected">The note is now protected on the server. Your draft is saved on this device. A copy will sync without protection.</string>
     <string name="conflict_remote_changed">"The note has changed on the server. Your text is saved separately on your phone."</string>
     <string name="save_copy">"Save copy"</string>
     <string name="diagram_source">"Diagram source"</string>
