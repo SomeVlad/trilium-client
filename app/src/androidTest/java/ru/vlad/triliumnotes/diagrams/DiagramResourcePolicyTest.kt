@@ -3,10 +3,7 @@ package ru.vlad.triliumnotes.diagrams
 import android.net.Uri
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class DiagramResourcePolicyTest {
     @Test fun onlyLocalBundledViewerAssetsAreAvailable() {
         for (path in listOf("index.html", "viewer.css", "vendor/mermaid.js", "vendor/fonts/Virgil/Virgil-Regular.woff2")) {

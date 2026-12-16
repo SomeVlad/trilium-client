@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.data
 
+import ru.vlad.triliumnotes.testApplication
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.runBlocking
@@ -15,14 +16,10 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
-@RunWith(RobolectricTestRunner::class)
 class TreeOperationsRepositoryTest {
     @Test fun handwritingCopyRemapsLinkedNotesAndEmbeddedImagesOnlyInsideTheCopiedTree() {
         val note = NoteMeta("handwrittenA", "Page", "code", "application/vnd.triliumnotes.handwriting+json", false, null, null, emptyList())
@@ -43,7 +40,7 @@ class TreeOperationsRepositoryTest {
             .connectTimeout(100, TimeUnit.MILLISECONDS).readTimeout(500, TimeUnit.MILLISECONDS).build())
     @Before fun start() {
         directory = Files.createTempDirectory("tree-operations").toFile()
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) { override fun getFilesDir() = directory }
+        context = object : ContextWrapper(testApplication) { override fun getFilesDir() = directory }
         server.dispatcher = fake
         server.start()
     }

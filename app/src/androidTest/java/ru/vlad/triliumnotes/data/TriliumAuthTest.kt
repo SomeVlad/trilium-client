@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.data
 
+import ru.vlad.triliumnotes.testApplication
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -8,11 +9,8 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.TimeUnit
 
-@RunWith(RobolectricTestRunner::class)
 class TriliumAuthTest {
     private val server = MockWebServer()
     @Before fun start() = server.start()
@@ -63,7 +61,7 @@ class TriliumAuthTest {
             fail("Expected TOTP challenge")
         } catch (error: TotpRequiredException) {
             assertFalse(error.toString().contains("synthetic"))
-            assertFalse(authFailureMessage(org.robolectric.RuntimeEnvironment.getApplication(), error).contains("synthetic"))
+            assertFalse(authFailureMessage(testApplication, error).contains("synthetic"))
         }
         assertFalse(JSONObject(server.takeRequest().body.readUtf8()).has("totpToken"))
         assertEquals(1, server.requestCount)
@@ -183,11 +181,11 @@ class TriliumAuthTest {
             TriliumAuth().authenticate(server.url("/").toString(), secret, useToken = true, allowInsecureHttp = true)
             fail("Expected invalid token")
         } catch (error: IllegalArgumentException) {
-            assertFalse(authFailureMessage(org.robolectric.RuntimeEnvironment.getApplication(), error).contains("private-token"))
-            assertFalse(authFailureMessage(org.robolectric.RuntimeEnvironment.getApplication(), error).contains("exfiltrate"))
+            assertFalse(authFailureMessage(testApplication, error).contains("private-token"))
+            assertFalse(authFailureMessage(testApplication, error).contains("exfiltrate"))
         }
         assertEquals(0, server.requestCount)
-        assertFalse(authFailureMessage(org.robolectric.RuntimeEnvironment.getApplication(), IllegalArgumentException("secret-value")).contains("secret-value"))
+        assertFalse(authFailureMessage(testApplication, IllegalArgumentException("secret-value")).contains("secret-value"))
     }
 
 }

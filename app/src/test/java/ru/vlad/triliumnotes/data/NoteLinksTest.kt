@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NoteLinksTest {
+    @Test fun styledHtmlKeepsCaseInsensitiveAttributesAndEncodedFragments() {
+        val html = "<p class='x'><A HrEf = '&#35;root/targetAA'>Go</A></p>" +
+            "<section DATA-NOTE-ID='includeB'></section>"
+        assertEquals(setOf("targetAA", "includeB"), linkedNoteIds(html))
+        assertTrue(linkedNoteIds("<p class='x' style='color:red'>No links</p>").isEmpty())
+    }
+
     @Test fun backlinksUseOnlyInternalLinksAndIgnoreMarkdownCode() {
         assertEquals(setOf("targetAA"), linkedNoteIds("""
             [Target](#root/parentAA/targetAA)

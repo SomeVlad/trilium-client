@@ -4,10 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class QuickNoteRequestTest {
     private fun tap() = Intent(QuickNoteWidget.ACTION_QUICK_NOTE)
     @Test fun unconsumedTapRetainsIdentityAcrossActivityAndProcessRecreation() {

@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NoteDiffTest {
+    @Test fun unequalLinesWithEqualHashesStayDistinctOnEitherSide() {
+        for ((before, after) in listOf("Aa" to "BB\nAa", "Aa\nBB" to "BB", "Aa" to "BB")) {
+            val diff = compareNoteContent(before, after, "text/plain")
+            assertEquals(before, diff.lines.filter { it.kind != DiffKind.ADDED }.joinToString("\n") { it.text })
+            assertEquals(after, diff.lines.filter { it.kind != DiffKind.REMOVED }.joinToString("\n") { it.text })
+        }
+    }
+
     @Test fun htmlParagraphsAndBreaksRemainReadableSeparateLines() {
         val before = "<p>Heading<br>Old second</p><p>Same footer</p>"
         val after = "<p>Heading<br>New second</p><p>Same footer</p>"

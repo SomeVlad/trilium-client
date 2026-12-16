@@ -23,11 +23,8 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import ru.vlad.triliumnotes.data.NoteMeta
 
-@RunWith(RobolectricTestRunner::class)
 class DiagramPackagesTest {
     private lateinit var directory: File
     private val server = MockWebServer()
@@ -38,7 +35,7 @@ class DiagramPackagesTest {
 
     private fun zip(entries: Map<String, ByteArray> = files): ByteArray = ByteArrayOutputStream().also { bytes ->
         ZipOutputStream(bytes).use { zip ->
-            entries.forEach { (path, content) -> zip.putNextEntry(ZipEntry(path)); zip.write(content); zip.closeEntry() }
+            entries.forEach { (path, content) -> zip.putNextEntry(ZipEntry(path).apply { time = 1609459200000L }); zip.write(content); zip.closeEntry() }
         }
     }.toByteArray()
 

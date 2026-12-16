@@ -6,14 +6,14 @@
 
 ## Быстрые проверки Android
 
-Для работы с библиотекой и навигацией используйте droidsim из [Android CLI](https://developer.android.com/cli). На Linux x86_64 и macOS arm64 добавьте в `PATH` команды `android` и `adb` из SDK Platform Tools. Скрипт собирает оба debug APK, выбирает свободный локальный порт, проверяет `ro.droidsim` и запускает тесты в отдельном экземпляре. Подключённые телефоны и другие эмуляторы он не использует. При первом запуске Android CLI загружает пакет apksim.
+Для проверки локальных данных, синхронизации, API и навигации используйте DroidSim из [Android CLI](https://developer.android.com/cli). На Linux x86_64 и macOS arm64 добавьте в `PATH` команды `android` и `adb` из SDK Platform Tools. Скрипт собирает оба debug APK, выбирает свободный локальный порт, проверяет `ro.droidsim` и запускает тесты в отдельном экземпляре. Подключённые телефоны и другие эмуляторы он не использует. При первом запуске Android CLI загружает пакет apksim.
 
 ```sh
 python3 scripts/droidsim.py
 python3 scripts/droidsim.py --no-build --class 'ui.LibraryScreenTest#breadcrumbsShowOnlyRealAncestors'
 ```
 
-Команда без параметров выполняет `LibraryScreenTest` и `NoteRowTest`. Список классов расширяйте только после прогона на droidsim. В CI закреплена сборка Android CLI 1.1.17205650. Для Android 17 нужен Espresso с поддержкой системного InputManager.
+По умолчанию запускается полный набор DroidSim, включая тесты с локальным MockWebServer. Для быстрой проверки навигации используйте `--smoke`. Список классов расширяйте только после прогона на droidsim. В CI закреплена сборка Android CLI 1.1.17205650. Для Android 17 нужен Espresso с поддержкой системного InputManager.
 
 ## Полная проверка
 

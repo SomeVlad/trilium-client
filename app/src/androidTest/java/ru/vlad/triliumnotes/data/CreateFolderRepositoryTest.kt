@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.data
 
+import ru.vlad.triliumnotes.testApplication
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.runBlocking
@@ -13,13 +14,9 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.nio.file.Files
 
-@RunWith(RobolectricTestRunner::class)
 class CreateFolderRepositoryTest {
     private val server = MockWebServer()
     private lateinit var directory: File
@@ -31,7 +28,7 @@ class CreateFolderRepositoryTest {
 
     @Before fun start() {
         directory = Files.createTempDirectory("create-folder-test").toFile()
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        context = object : ContextWrapper(testApplication) {
             override fun getFilesDir() = directory
         }
         server.dispatcher = object : Dispatcher() {

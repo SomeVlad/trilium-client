@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.data
 
+import ru.vlad.triliumnotes.testApplication
 import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
@@ -14,14 +15,10 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 
-@RunWith(RobolectricTestRunner::class)
 class AttachmentUploadTest {
     private val server = MockWebServer()
     private lateinit var directory: File
@@ -39,7 +36,7 @@ class AttachmentUploadTest {
 
     @Before fun start() {
         directory = Files.createTempDirectory("attachment-upload-test").toFile()
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        context = object : ContextWrapper(testApplication) {
             override fun getFilesDir(): File = directory
         }
         server.dispatcher = object : Dispatcher() {

@@ -9,6 +9,7 @@ import androidx.core.util.writeBytes
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -65,9 +66,15 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
     }
     private val attachmentReadLocks = ConcurrentHashMap<String, Mutex>()
 
-    private val cacheRead = runCatching { readStore() }
-    private val cacheError = if (cacheRead.isFailure) text(R.string.msg_cache_damaged) else null
-    @Volatile private var store: Store = cacheRead.getOrDefault(Store())
+    private val cacheError: String?
+    @Volatile private var store: Store
+
+    init {
+        val initial = runCatching { readStore() }
+        cacheError = if (initial.isFailure) text(R.string.msg_cache_damaged) else null
+        store = initial.getOrDefault(Store())
+    }
+
     @Volatile private var activeDocumentId: String? = null
     fun pinDocument(noteId: String?) { activeDocumentId = noteId }
     private val mutableSyncState = MutableStateFlow(store.toSyncState(error = cacheError))
@@ -292,21 +299,27 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
         }
     }
 
-    private fun cachedSearch(query: String): SearchResult {
-        val snapshot = store
-        val visible = visibility(snapshot)
-        val deleted = deletionClosure(snapshot)
-        return SearchResult(snapshot.notes.values.asSequence()
-                .filter { note ->
-                    val draft = snapshot.pending[note.meta.id]
-                    (draft?.title ?: note.meta.title).contains(query, ignoreCase = true) ||
-                        (draft?.html ?: note.html)?.contains(query, ignoreCase = true) == true
-                }
-                .map { note ->
-                    snapshot.pending[note.meta.id]?.let { note.meta.copy(title = it.title) } ?: note.meta
-                }
-                .filterNot { it.id in deleted || visible.isHidden(it.id) }
-                .toList(), fromCache = true)
+    private suspend fun cachedSearch(query: String) = withContext(Dispatchers.Default) {
+        var snapshot: Store
+        var notes: List<NoteMeta>
+        // A concurrent write may have removed a note or changed its visibility.
+        do {
+            snapshot = store
+            val visible = visibility(snapshot)
+            val deleted = deletionClosure(snapshot)
+            val matches = snapshot.searchText.matcher(query)
+            notes = snapshot.notes.values.mapNotNull { note ->
+                ensureActive()
+                val meta = note.meta
+                if (meta.id in deleted || visible.isHidden(meta.id)) return@mapNotNull null
+                val draft = snapshot.pending[meta.id]
+                val title = draft?.title ?: meta.title
+                val html = draft?.html ?: note.html
+                if (!matches(title) && (meta.isProtected || html == null || !matches(html))) return@mapNotNull null
+                if (draft == null) meta else meta.copy(title = title)
+            }
+        } while (store !== snapshot)
+        SearchResult(notes, fromCache = true)
     }
 
     /** Returns only after the complete draft and outbox entry are on disk. */
@@ -1387,8 +1400,10 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
                     if (parent == null) draft else draft.copy(parentId = parent)
                 }
             }
-            if (next != store) writeStore(next)
-            store = next
+            if (next != store) {
+                writeStore(next)
+                store = next
+            }
             mutableSyncState.value = next.toSyncState(isSyncing = mutableSyncState.value.isSyncing)
         }
     }
@@ -1594,6 +1609,9 @@ private data class Store(
     val remoteTrash: MutableMap<String, TrashItem> = mutableMapOf(),
     val forks: MutableMap<String, List<String>> = mutableMapOf(),
 ) {
+    // A data-class copy starts with an empty index after a write or visibility change.
+    val searchText = SearchTextCache()
+
     fun toSyncState(isSyncing: Boolean = false, error: String? = null): SyncState {
         val excluded = deletionClosure(this)
         val active = pending.values.filter { it.kind in setOf("delete", "restore") || it.noteId !in excluded }

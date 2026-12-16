@@ -2,10 +2,7 @@ package ru.vlad.triliumnotes.data
 
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class AttachmentPlaceholderTest {
     private val anchor = "01234567-89ab-cdef-0123-456789abcdef"
     private val upload = PendingAttachmentUpload(anchor, "ownerAAA", "photo.png", "image/png", true,

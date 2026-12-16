@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the fast, offline Compose suite on an isolated Android CLI apksim instance."""
+"""Run offline Android and Compose tests on an isolated Android CLI apksim instance."""
 import argparse
 import os
 from pathlib import Path
@@ -14,7 +14,34 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "ru.vlad.triliumnotes"
-SUITE = ["ui.NoteRowTest", "ui.LibraryScreenTest"]
+SMOKE = ["ui.NoteRowTest", "ui.LibraryScreenTest"]
+SUITE = SMOKE + [
+    "AppLanguageTest",
+    "capture.QuickNoteRequestTest",
+    "data.AttachmentManagerTest",
+    "data.AttachmentPlaceholderTest",
+    "data.AttachmentReadConcurrencyTest",
+    "data.AttachmentUploadTest",
+    "data.CreateFolderRepositoryTest",
+    "data.DataLocalizationTest",
+    "data.DeleteNotesRepositoryTest",
+    "data.HiddenNotesRepositoryTest",
+    "data.LibraryPreferencesTest",
+    "data.LoadFailureMessageTest",
+    "data.NoteHistoryTest",
+    "data.NoteResourcesTest",
+    "data.OfflineSyncTest",
+    "data.PublicationRepositoryRegressionTest",
+    "data.SessionStoreTest",
+    "data.TreeOperationsRepositoryTest",
+    "data.TriliumApiBranchIdsTest",
+    "data.TriliumApiChallengeTest",
+    "data.TriliumApiCoverageTest",
+    "data.TriliumApiStreamingTest",
+    "data.TriliumAuthTest",
+    "diagrams.DiagramPackagesTest",
+    "diagrams.DiagramResourcePolicyTest",
+]
 
 
 def run(*args, timeout=60, **kwargs):
@@ -24,13 +51,17 @@ def run(*args, timeout=60, **kwargs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-build", action="store_true", help="use existing debug APKs")
-    parser.add_argument("--class", dest="classes", action="append", help="relative class or class#method")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--smoke", action="store_true", help="run just the Compose navigation tests")
+    selection.add_argument("--class", dest="classes", action="append", help="relative class or class#method")
     args = parser.parse_args()
     cli = shutil.which("android")
     adb = shutil.which("adb")
     if not cli or not adb:
         parser.error("add Android CLI and Android SDK platform-tools to PATH")
-    tests = ",".join(PACKAGE + "." + name for name in (args.classes or SUITE))
+    classes = args.classes or (SMOKE if args.smoke else SUITE)
+    minimum = len(classes) if args.classes else (22 if args.smoke else 244)
+    tests = ",".join(PACKAGE + "." + name for name in classes)
     if not re.fullmatch(r"[a-zA-Z0-9_.,#]+", tests):
         parser.error("invalid test name")
     if not args.no_build:
@@ -65,10 +96,10 @@ def main():
                 run(*target, "install", "-r", "app/build/outputs/apk/" + apk, timeout=120, check=True)
             result = run(*target, "shell", "am", "instrument", "-w", "-e", "class", tests,
                          PACKAGE + ".test/androidx.test.runner.AndroidJUnitRunner",
-                         timeout=300, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                         timeout=480, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             print(result.stdout)
             passed = re.search(r"^OK \(([1-9]\d*) tests?\)\s*$", result.stdout, re.M)
-            if result.returncode or not passed or int(passed[1]) < (len(args.classes) if args.classes else 22):
+            if result.returncode or not passed or int(passed[1]) < minimum:
                 raise SystemExit("droidsim suite failed or did not run in full")
         finally:
             try:

@@ -32,7 +32,7 @@ jobs:
         run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
       - name: Build and test runtime connection setup
         run: ./gradlew --no-daemon -PdemoBuild=true testDebugUnitTest lintDebug assembleDebug
-      - name: Run Compose smoke tests with droidsim
+      - name: Run offline Android and Compose tests with DroidSim
         timeout-minutes: 12
         run: |
           set -euo pipefail

@@ -27,6 +27,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import ru.vlad.triliumnotes.NotesScreenState
+import ru.vlad.triliumnotes.R
+import ru.vlad.triliumnotes.testApplication
 import ru.vlad.triliumnotes.data.NoteDocument
 import ru.vlad.triliumnotes.data.NoteMeta
 import ru.vlad.triliumnotes.data.SyncState
@@ -47,7 +49,7 @@ class NoteSearchTest {
                 onKeepConflictAsCopy = {}, onEditingChanged = { editing = it })
         } }
         compose.waitUntil(30_000) { js("Boolean(window.pocket?.ready)") == "true" }
-        compose.onNodeWithContentDescription("Редактировать заметку").performClick()
+        compose.onNodeWithContentDescription(testApplication.getString(R.string.edit_note)).performClick()
         compose.waitUntil(30_000) { js("Boolean(window.pocket?.editor)") == "true" }
         js("window.searchKept=42;window.pocket.editor.setData('<p>Latest latest</p>')")
         compose.waitUntil(5_000) { writes.get() > 0 }
@@ -55,16 +57,22 @@ class NoteSearchTest {
         compose.onNodeWithTag("note-find").performClick()
         compose.onNodeWithTag("note-search-query").assertIsDisplayed().performTextInput("latest")
         compose.waitUntil(10_000) {
-            runCatching { compose.onNodeWithText("1/2").fetchSemanticsNode(); true }.getOrDefault(false)
+            runCatching {
+                compose.onNodeWithText(testApplication.getString(R.string.note_search_count, 1, 2)).fetchSemanticsNode()
+                true
+            }.getOrDefault(false)
         }
         val beforeNavigation = writes.get()
         assertFalse(editing)
         assertEquals("42", js("window.searchKept"))
-        compose.onNodeWithContentDescription("Следующее совпадение").performClick()
+        compose.onNodeWithContentDescription(testApplication.getString(R.string.note_search_next)).performClick()
         compose.waitUntil(10_000) {
-            runCatching { compose.onNodeWithText("2/2").fetchSemanticsNode(); true }.getOrDefault(false)
+            runCatching {
+                compose.onNodeWithText(testApplication.getString(R.string.note_search_count, 2, 2)).fetchSemanticsNode()
+                true
+            }.getOrDefault(false)
         }
-        compose.onNodeWithContentDescription("Закрыть поиск").performClick()
+        compose.onNodeWithContentDescription(testApplication.getString(R.string.note_search_close)).performClick()
         compose.onNodeWithTag("note-search-query").assertDoesNotExist()
         assertEquals(beforeNavigation, writes.get())
     }

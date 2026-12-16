@@ -24,6 +24,12 @@ fun compareNoteContent(before: String, after: String, mime: String): NoteDiff {
     val left = old.lines()
     val right = current.lines()
     if (left.size.toLong() * right.size > 2_000_000) return NoteDiff(emptyList(), tooLarge = true)
+    // Only the shorter side needs a dictionary, even for a very asymmetric diff.
+    val ids = HashMap<String, Int>()
+    val shorter = if (left.size <= right.size) left else right
+    shorter.forEach { ids.getOrPut(it) { ids.size } }
+    val leftIds = IntArray(left.size) { ids[left[it]] ?: -1 }
+    val rightIds = IntArray(right.size) { ids[right[it]] ?: -1 }
     // One decision byte per cell and two score rows, instead of an integer matrix.
     val choices = ByteArray(left.size * right.size)
     var next = IntArray(right.size + 1)
@@ -31,7 +37,7 @@ fun compareNoteContent(before: String, after: String, mime: String): NoteDiff {
     for (i in left.lastIndex downTo 0) {
         for (j in right.lastIndex downTo 0) {
             when {
-                left[i] == right[j] -> { row[j] = next[j + 1] + 1; choices[i * right.size + j] = 0 }
+                leftIds[i] == rightIds[j] -> { row[j] = next[j + 1] + 1; choices[i * right.size + j] = 0 }
                 next[j] >= row[j + 1] -> { row[j] = next[j]; choices[i * right.size + j] = 1 }
                 else -> { row[j] = row[j + 1]; choices[i * right.size + j] = 2 }
             }

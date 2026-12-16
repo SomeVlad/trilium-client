@@ -13,8 +13,6 @@ import okio.Timeout
 import okio.buffer
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -55,7 +53,6 @@ internal fun binaryApi(body: ResponseBody, status: Int = 200): TriliumApi {
     return TriliumApi("https://notes.example", "private-test-token", client)
 }
 
-@RunWith(RobolectricTestRunner::class)
 class TriliumApiStreamingTest {
     private fun withDirectory(block: (File) -> Unit) {
         val directory = Files.createTempDirectory("binary-stream-test").toFile()

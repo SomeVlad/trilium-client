@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.data
 
+import ru.vlad.triliumnotes.testApplication
 import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
@@ -8,9 +9,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.R
 import java.io.IOException
@@ -19,10 +17,9 @@ import java.net.UnknownHostException
 import java.util.Locale
 import javax.net.ssl.SSLException
 
-@RunWith(RobolectricTestRunner::class)
 class DataLocalizationTest {
     private fun context(vararg tags: String): Context {
-        val application = RuntimeEnvironment.getApplication()
+        val application = testApplication
         return application.createConfigurationContext(Configuration(application.resources.configuration).apply {
             setLocales(LocaleList(*tags.map { Locale.forLanguageTag(it) }.toTypedArray()))
         })

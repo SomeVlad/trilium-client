@@ -203,7 +203,7 @@ class TriliumApi(
             // The web client supplies its own script/widget samples. Show the limitation
             // explicitly rather than copying its rendering/runtime implementation here.
             html = if (docName in setOf("launchbar_script_launcher", "launchbar_widget_launcher"))
-                page.replace(Regex("\\{\\{\\s*sample\\s*}}"),
+                page.replace(Regex("\\{\\{\\s*sample\\s*\\}\\}"),
                     "// Open this page in the Trilium web client for the full code example.") else page
         } else {
             url = assets.addPathSegment("doc_notes").addPathSegment("en").apply {

@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.data
 
+import ru.vlad.triliumnotes.testApplication
 import android.content.ContextWrapper
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
@@ -12,13 +13,9 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.nio.file.Files
 
-@RunWith(RobolectricTestRunner::class)
 class AttachmentManagerTest {
     private val server = MockWebServer()
     private lateinit var directory: File
@@ -47,7 +44,7 @@ class AttachmentManagerTest {
 
     @Before fun setup() {
         directory = Files.createTempDirectory("attachment-manager-test").toFile()
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) { override fun getFilesDir() = directory }
+        context = object : ContextWrapper(testApplication) { override fun getFilesDir() = directory }
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requestCheck?.invoke()

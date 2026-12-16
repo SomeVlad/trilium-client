@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.data
 
+import ru.vlad.triliumnotes.testApplication
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.runBlocking
@@ -7,20 +8,16 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.nio.file.Files
 
-@RunWith(RobolectricTestRunner::class)
 class LibraryPreferencesTest {
     private lateinit var directory: File
     private lateinit var context: Context
 
     @Before fun start() {
         directory = Files.createTempDirectory("library-preferences").toFile()
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        context = object : ContextWrapper(testApplication) {
             override fun getFilesDir(): File = directory
         }
     }

@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.data
 
+import ru.vlad.triliumnotes.testApplication
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.runBlocking
@@ -7,21 +8,17 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.nio.file.Files
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
 
-@RunWith(RobolectricTestRunner::class)
 class SessionStoreTest {
     private lateinit var directory: File
     private lateinit var context: Context
     private val key = KeyGenerator.getInstance("AES").apply { init(128) }.generateKey()
-    // JVM tests use a real AES/GCM key; device persistence uses AndroidKeyStore exclusively.
+    // Use an ephemeral AES/GCM key to isolate the test from AndroidKeyStore.
     private val cipher = object : SessionCipher {
         override fun encrypt(clear: ByteArray): ByteArray = Cipher.getInstance("AES/GCM/NoPadding").run {
             init(Cipher.ENCRYPT_MODE, key)
@@ -34,7 +31,7 @@ class SessionStoreTest {
     }
     @Before fun start() {
         directory = Files.createTempDirectory("sessions").toFile()
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        context = object : ContextWrapper(testApplication) {
             override fun getFilesDir(): File = directory
             override fun getCacheDir(): File = File(directory, "cache").apply { mkdirs() }
         }

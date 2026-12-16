@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.data
 
+import ru.vlad.triliumnotes.testApplication
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.runBlocking
@@ -15,9 +16,6 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -30,7 +28,6 @@ import okio.Buffer
 import ru.vlad.triliumnotes.diagrams.DiagramPackageSpec
 import ru.vlad.triliumnotes.diagrams.DiagramPackages
 
-@RunWith(RobolectricTestRunner::class)
 class OfflineSyncTest {
     private val server = MockWebServer()
     private lateinit var directory: File
@@ -70,7 +67,7 @@ class OfflineSyncTest {
 
     @Before fun start() {
         directory = Files.createTempDirectory("offline-sync-test").toFile()
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        context = object : ContextWrapper(testApplication) {
             override fun getFilesDir(): File = directory
         }
         server.dispatcher = object : Dispatcher() {

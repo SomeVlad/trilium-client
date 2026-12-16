@@ -1,5 +1,8 @@
 package ru.vlad.triliumnotes.data
 
+import ru.vlad.triliumnotes.R
+import ru.vlad.triliumnotes.AppLanguage
+import ru.vlad.triliumnotes.testApplication
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.Dispatchers
@@ -17,15 +20,11 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-@RunWith(RobolectricTestRunner::class)
 class DeleteNotesRepositoryTest {
     private val server = MockWebServer()
     private val fake = DeleteServer()
@@ -34,7 +33,7 @@ class DeleteNotesRepositoryTest {
 
     @Before fun start() {
         temp = Files.createTempDirectory("trilium-delete-test").toFile()
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        context = object : ContextWrapper(testApplication) {
             override fun getFilesDir(): File = temp
         }
         server.dispatcher = fake
@@ -250,7 +249,7 @@ class DeleteNotesRepositoryTest {
         fake.deleteFailure = 403
         val failed = repository.syncPending()
         assertEquals(1, failed.pendingCount)
-        assertTrue(failed.error.orEmpty().contains("Не удалось удалить заметку"))
+        assertTrue(failed.error.orEmpty().startsWith(AppLanguage.get(context, R.string.msg_delete_failed, "")))
         assertTrue("otherAAA" in fake.parents)
         val reopened = NotesRepository(context, api())
         assertTrue(reopened.isDeleted("otherAAA"))

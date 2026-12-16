@@ -2,11 +2,17 @@ package ru.vlad.triliumnotes.data
 
 import org.jsoup.Jsoup
 
+private val ignoredLinkBlocks = Regex("<(pre|code|script|style)\\b[^>]*>[\\s\\S]*?</\\1\\s*>", RegexOption.IGNORE_CASE)
+private val linkAttributes = Regex("href|data-note-id", RegexOption.IGNORE_CASE)
+
 /** Only note fragments are internal links; external URLs must never become cached backlinks. */
 fun linkedNoteIds(content: String, markdown: Boolean = false): Set<String> {
+    if (!markdown && '=' !in content) return emptySet()
     val source = (if (markdown) content.replace(Regex("(?m)^ {0,3}(`{3,}|~{3,})[^\\n]*\\n[\\s\\S]*?^ {0,3}\\1[^\\n]*$"), "")
         .replace(Regex("`+[^`\\n]*`+"), "") else content)
-        .replace(Regex("<(pre|code|script|style)\\b[^>]*>[\\s\\S]*?</\\1\\s*>", RegexOption.IGNORE_CASE), "")
+        .replace(ignoredLinkBlocks, "")
+    // Check attribute names, not values: an internal href may start with an encoded '#'.
+    if (!markdown && !linkAttributes.containsMatchIn(source)) return emptySet()
     val document = Jsoup.parseBodyFragment(source)
     document.select("pre, code, script, style").remove()
     val links = document.select("a[href]").map { it.attr("href") }.toMutableList()

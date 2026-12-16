@@ -8,27 +8,23 @@ import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.After
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import ru.vlad.triliumnotes.data.accountContext
 import ru.vlad.triliumnotes.data.ApiException
 import ru.vlad.triliumnotes.data.authFailureMessage
 import ru.vlad.triliumnotes.ui.folderDisplayTitle
 import java.util.Locale
 
-@RunWith(RobolectricTestRunner::class)
 class AppLanguageTest {
     @Before fun clearPreference() {
-        AppLanguage.select(RuntimeEnvironment.getApplication(), null)
-        RuntimeEnvironment.getApplication().getSharedPreferences("app-language", Context.MODE_PRIVATE)
+        AppLanguage.select(testApplication, null)
+        testApplication.getSharedPreferences("app-language", Context.MODE_PRIVATE)
             .edit().clear().commit()
     }
 
     @After fun clearSavedTestChoice() = clearPreference()
 
     private fun sourceContext(vararg tags: String): Context {
-        val application = RuntimeEnvironment.getApplication()
+        val application = testApplication
         val configuration = Configuration(application.resources.configuration).apply {
             setLocales(LocaleList(*tags.map(Locale::forLanguageTag).toTypedArray()))
         }
@@ -87,7 +83,7 @@ class AppLanguageTest {
         assertEquals("en", AppLanguage.preference(reopened))
         assertEquals("Connect", AppLanguage.get(reopened, R.string.connect))
         assertEquals("en", AppLanguage.context(reopened).resources.configuration.locales[0].language)
-        val application = RuntimeEnvironment.getApplication()
+        val application = testApplication
         val account = accountContext(application, "a".repeat(64))
         assertEquals("en", AppLanguage.preference(application))
         assertEquals("Connect", AppLanguage.get(account, R.string.connect))
@@ -119,7 +115,7 @@ class AppLanguageTest {
     }
 
     @Test fun previousChoiceMigratesOnceAndNeverReplacesAndroidSelection() {
-        val app = RuntimeEnvironment.getApplication()
+        val app = testApplication
         val prefs = app.getSharedPreferences("app-language", Context.MODE_PRIVATE)
         prefs.edit().putString("language", "en").commit()
         AppLanguage.migrate(app)

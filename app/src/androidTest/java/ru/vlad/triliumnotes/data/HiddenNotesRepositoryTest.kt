@@ -1,5 +1,8 @@
 package ru.vlad.triliumnotes.data
 
+import ru.vlad.triliumnotes.R
+import ru.vlad.triliumnotes.AppLanguage
+import ru.vlad.triliumnotes.testApplication
 import android.content.Context
 import android.content.ContextWrapper
 import kotlinx.coroutines.runBlocking
@@ -13,13 +16,9 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.nio.file.Files
 
-@RunWith(RobolectricTestRunner::class)
 class HiddenNotesRepositoryTest {
     private val server = MockWebServer()
     private lateinit var temp: File
@@ -40,7 +39,7 @@ class HiddenNotesRepositoryTest {
 
     @Before fun start() {
         temp = Files.createTempDirectory("hidden-notes-test").toFile()
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        context = object : ContextWrapper(testApplication) {
             override fun getFilesDir(): File = temp
         }
         metadata["root"] = meta("root", emptyList(), "Root")
@@ -96,6 +95,25 @@ class HiddenNotesRepositoryTest {
     private fun ok(value: JSONObject) = MockResponse().setBody(value.toString())
     private fun repository() = NotesRepository(context, TriliumApi(server.url("/").toString(), "test-token"))
 
+    @Test fun cachedSearchTracksDraftReplacementAndDeletion() = runBlocking {
+        val repo = repository()
+        suspend fun ids(query: String) = repo.searchResult(query, cacheOnly = true).notes.map { it.id }
+        assertTrue("movedNote" in ids("cached"))
+        assertTrue("deepHidden" !in ids("cached"))
+        repo.saveDraft("movedNote", "Мой заголовок", "<p>📚 Ёлка</p>")
+        assertTrue("movedNote" !in ids("cached"))
+        assertEquals(listOf("movedNote"), ids("  ёЛкА "))
+        assertEquals(listOf("movedNote"), ids("заголовок"))
+        assertEquals(listOf("movedNote"), ids("📚"))
+        assertEquals(listOf("movedNote"), ids("ёлка"))
+        repo.saveDraft("movedNote", "Замена", "<p>Дуб</p>")
+        assertTrue(ids("ёлка").isEmpty())
+        assertEquals(listOf("movedNote"), ids("дуб"))
+        repo.delete("movedNote")
+        assertTrue(ids("дуб").isEmpty())
+        assertEquals(0, server.requestCount)
+    }
+
     @Test fun treeSearchAndLegacyOfflineCacheHideSystemNotesWithoutDroppingUserClones() = runBlocking {
         val repository = repository()
         assertEquals(listOf("visibleUser", "movedNote"), repository.cachedChildren("root")!!.map { it.note.id })
@@ -118,9 +136,11 @@ class HiddenNotesRepositoryTest {
 
     @Test fun refreshedParentageCannotLeakCachedBodiesThroughLoadFallbackOrFailedBranches() = runBlocking {
         val repository = repository()
+        assertTrue(repository.searchResult("cached", cacheOnly = true).notes.any { it.id == "movedNote" })
         metadata["movedNote"] = meta("movedNote", listOf("_hidden"), "Changed remote title")
         try { repository.load("movedNote"); fail("Hidden load must be denied") }
-        catch (error: HiddenNoteException) { assertEquals("Системные заметки скрыты", loadFailureMessage(context, error)) }
+        catch (error: HiddenNoteException) { assertEquals(AppLanguage.get(context, R.string.msg_hidden_notes), loadFailureMessage(context, error)) }
+        assertTrue(repository.searchResult("cached", cacheOnly = true).notes.none { it.id == "movedNote" })
         assertNull(repository.cachedNote("movedNote"))
         failedHiddenBranch = true
         val listed = repository.listChildrenResult("root")

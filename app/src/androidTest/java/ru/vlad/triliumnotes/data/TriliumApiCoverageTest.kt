@@ -15,10 +15,7 @@ import org.json.JSONObject
 import java.io.IOException
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class TriliumApiCoverageTest {
     private val server = MockWebServer()
     private lateinit var api: TriliumApi
