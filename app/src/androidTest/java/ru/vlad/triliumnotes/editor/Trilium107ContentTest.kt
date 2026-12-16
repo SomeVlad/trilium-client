@@ -198,12 +198,8 @@ A--&gt;B</code></pre><pre class="extended-code-block" data-box-size="full" data-
         val committed = CountDownLatch(1)
         compose.runOnIdle {
             val decor = currentWebView().rootView
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                decor.viewTreeObserver.registerFrameCommitCallback { committed.countDown() }
-                decor.invalidate()
-            } else {
-                decor.postOnAnimation { decor.postOnAnimation { committed.countDown() } }
-            }
+            decor.viewTreeObserver.registerFrameCommitCallback { committed.countDown() }
+            decor.invalidate()
         }
         assertTrue("The visible window frame was not committed", committed.await(10, TimeUnit.SECONDS))
         instrumentation.waitForIdleSync()

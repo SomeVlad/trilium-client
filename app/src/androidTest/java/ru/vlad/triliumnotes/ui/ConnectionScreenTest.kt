@@ -216,9 +216,7 @@ class ConnectionScreenTest {
             compose.onNodeWithText(AppLanguage.get(app, R.string.totp_help)).assertIsDisplayed()
             screenshot("totp-$language")
         } finally {
-            if (previous == null) app.getSharedPreferences("app-language", Context.MODE_PRIVATE)
-                .edit().remove("language").commit()
-            else AppLanguage.select(app, previous)
+            AppLanguage.select(app, previous)
         }
     }
 

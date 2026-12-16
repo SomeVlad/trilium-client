@@ -14,7 +14,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URI
-import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -52,8 +51,7 @@ fun normalizeServerUrl(value: String, allowInsecureHttp: Boolean = false): Strin
     return url.toString().trimEnd('/')
 }
 
-internal fun accountIdFor(serverUrl: String): String = MessageDigest.getInstance("SHA-256")
-    .digest(serverUrl.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+internal fun accountIdFor(serverUrl: String): String = sha256Hex(serverUrl)
 
 class TriliumAuth(
     client: OkHttpClient = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)

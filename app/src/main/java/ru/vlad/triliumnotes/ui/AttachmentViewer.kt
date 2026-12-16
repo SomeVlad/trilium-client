@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.ui
 
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.R
@@ -31,6 +32,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -68,7 +70,6 @@ internal fun HandwritingPreview(
     loadCached: (suspend (NoteMeta) -> CachedAttachment?)? = null,
     cacheRefreshKey: OfflineState? = null,
 ) {
-    val context = LocalContext.current
     var attempt by remember(note.id) { mutableIntStateOf(0) }
     var result by remember(note) { mutableStateOf<Result<CachedAttachment?>?>(null) }
     var nextRequest by remember(note) { mutableLongStateOf(0L) }
@@ -114,8 +115,8 @@ internal fun HandwritingPreview(
             preview != null -> key(note.id, note.blobId, preview) { SvgAttachment(preview) }
             result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
             else -> Column(Modifier.padding(horizontal = 22.dp)) {
-                Text(AppLanguage.get(context, if (result?.isFailure == true) R.string.handwriting_load_error else R.string.handwriting_no_preview))
-                TextButton(onClick = { attempt++ }) { Text(AppLanguage.get(context, R.string.retry)) }
+                Text(stringResource(if (result?.isFailure == true) R.string.handwriting_load_error else R.string.handwriting_no_preview))
+                TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
             }
         }
     }
@@ -165,37 +166,39 @@ fun AttachmentViewer(note: NoteMeta, loader: suspend (NoteMeta) -> CachedAttachm
         error?.let { message ->
             Text(message, Modifier.padding(horizontal = 22.dp), color = MaterialTheme.colorScheme.error)
             when (recovery) {
-                AttachmentRecovery.DOWNLOAD -> TextButton(onClick = { attempt++ }, Modifier.padding(start = 14.dp)) { Text(AppLanguage.get(context, R.string.retry)) }
+                AttachmentRecovery.DOWNLOAD -> TextButton(onClick = { attempt++ }, Modifier.padding(start = 14.dp)) { Text(stringResource(R.string.retry)) }
                 AttachmentRecovery.SAVE -> if (current != null) TextButton(onClick = {
                     clearSaveError()
                     saver.launch(current.name)
-                }, Modifier.padding(start = 14.dp)) { Text(AppLanguage.get(context, R.string.choose_location)) }
+                }, Modifier.padding(start = 14.dp)) { Text(stringResource(R.string.choose_location)) }
                 AttachmentRecovery.NONE -> Unit
             }
         }
         if (current == null) {
             if (error == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
+            val openLabel = stringResource(R.string.open_file)
+            val shareLabel = stringResource(R.string.share_file)
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = {
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", current.file)
                     val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, current.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    runCatching { context.startActivity(Intent.createChooser(intent, AppLanguage.get(context, R.string.open_file))) }
+                    runCatching { context.startActivity(Intent.createChooser(intent, openLabel)) }
                         .onFailure {
                             error = AppLanguage.get(context, R.string.file_no_app)
                             recovery = AttachmentRecovery.NONE
                         }
-                }) { Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(AppLanguage.get(context, R.string.open_file)) }
-                IconButton(onClick = { clearSaveError(); saver.launch(current.name) }) { Icon(Icons.Outlined.Download, AppLanguage.get(context, R.string.save_file)) }
+                }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(openLabel) }
+                IconButton(onClick = { clearSaveError(); saver.launch(current.name) }) { Icon(Icons.Outlined.Download, stringResource(R.string.save_file)) }
                 IconButton(onClick = {
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", current.file)
                     val intent = Intent(Intent.ACTION_SEND).setType(current.mimeType).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    runCatching { context.startActivity(Intent.createChooser(intent, AppLanguage.get(context, R.string.share_file))) }
+                    runCatching { context.startActivity(Intent.createChooser(intent, shareLabel)) }
                         .onFailure {
                             error = AppLanguage.get(context, R.string.file_share_error)
                             recovery = AttachmentRecovery.NONE
                         }
-                }) { Icon(Icons.Outlined.Share, AppLanguage.get(context, R.string.share_file)) }
+                }) { Icon(Icons.Outlined.Share, shareLabel) }
             }
             Text("${attachmentFormat(context, current.mimeType, current.name)} · ${fileSize(context, current.file.length())}", Modifier.padding(horizontal = 22.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -208,7 +211,7 @@ fun AttachmentViewer(note: NoteMeta, loader: suspend (NoteMeta) -> CachedAttachm
                     current.mimeType.startsWith("audio/") -> AudioAttachment(current)
                     current.mimeType.startsWith("text/") || current.mimeType in setOf("application/json", "application/xml") -> TextAttachment(current)
                     else -> Box(Modifier.fillMaxSize().padding(22.dp), contentAlignment = Alignment.Center) {
-                        Text(AppLanguage.get(context, R.string.file_available_message), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.file_available_message), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -291,14 +294,13 @@ private fun ImageAttachment(attachment: CachedAttachment) {
                 }
             }, onRelease = { view -> (view.drawable as? AnimatedImageDrawable)?.stop(); view.setImageDrawable(null) })
         if (drawable == null && !failed) CircularProgressIndicator(Modifier.align(Alignment.Center))
-        if (failed) Text(AppLanguage.get(context, R.string.image_display_error), Modifier.padding(22.dp))
-        if (scale > 1f) TextButton(onClick = { scale = 1f; pan = Offset.Zero }, Modifier.align(Alignment.BottomEnd).padding(12.dp)) { Text(AppLanguage.get(context, R.string.reset_zoom)) }
+        if (failed) Text(stringResource(R.string.image_display_error), Modifier.padding(22.dp))
+        if (scale > 1f) TextButton(onClick = { scale = 1f; pan = Offset.Zero }, Modifier.align(Alignment.BottomEnd).padding(12.dp)) { Text(stringResource(R.string.reset_zoom)) }
     }
 }
 
 @Composable
 private fun PdfAttachment(attachment: CachedAttachment) {
-    val context = LocalContext.current
     val renderer = remember(attachment.file) {
         runCatching {
             val descriptor = ParcelFileDescriptor.open(attachment.file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -307,7 +309,7 @@ private fun PdfAttachment(attachment: CachedAttachment) {
     }
     var closed by remember(renderer) { mutableStateOf(false) }
     if (renderer == null) {
-        Text(AppLanguage.get(context, R.string.pdf_open_error), Modifier.padding(22.dp))
+        Text(stringResource(R.string.pdf_open_error), Modifier.padding(22.dp))
         return
     }
     DisposableEffect(renderer) { onDispose { synchronized(renderer) { closed = true; renderer.close() } } }
@@ -334,8 +336,8 @@ private fun PdfAttachment(attachment: CachedAttachment) {
                     pageFailed = result.isFailure
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    bitmap?.let { Image(it.asImageBitmap(), AppLanguage.get(context, R.string.pdf_page, index + 1), Modifier.fillMaxWidth().testTag("pdf-page-$index")) }
-                        ?: if (pageFailed) Text(AppLanguage.get(context, R.string.pdf_page_error), Modifier.padding(16.dp))
+                    bitmap?.let { Image(it.asImageBitmap(), stringResource(R.string.pdf_page, index + 1), Modifier.fillMaxWidth().testTag("pdf-page-$index")) }
+                        ?: if (pageFailed) Text(stringResource(R.string.pdf_page_error), Modifier.padding(16.dp))
                         else CircularProgressIndicator(Modifier.padding(24.dp).size(24.dp))
                     Text("${index + 1} / ${renderer.pageCount}", style = MaterialTheme.typography.labelSmall)
                 }
@@ -427,7 +429,7 @@ private fun AudioAttachment(attachment: CachedAttachment) {
     Column(Modifier.fillMaxWidth().padding(22.dp).testTag("audio-player"),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (failed) {
-            Text(AppLanguage.get(context, R.string.media_play_error),
+            Text(stringResource(R.string.media_play_error),
                 color = MaterialTheme.colorScheme.error)
         } else {
             FilledTonalButton(enabled = prepared, modifier = Modifier.testTag("audio-play"), onClick = {
@@ -448,9 +450,9 @@ private fun AudioAttachment(attachment: CachedAttachment) {
             }) {
                 Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (playing) AppLanguage.get(context, R.string.pause) else AppLanguage.get(context, R.string.play))
+                Text(if (playing) stringResource(R.string.pause) else stringResource(R.string.play))
             }
-            if (!prepared) Text(AppLanguage.get(context, R.string.audio_preparing), style = MaterialTheme.typography.bodyMedium,
+            if (!prepared) Text(stringResource(R.string.audio_preparing), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -458,12 +460,11 @@ private fun AudioAttachment(attachment: CachedAttachment) {
 
 @Composable
 private fun MediaAttachment(attachment: CachedAttachment) {
-    val context = LocalContext.current
     var player by remember { mutableStateOf<VideoView?>(null) }
     var failed by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
     if (failed) {
-        Text(AppLanguage.get(context, R.string.media_play_error), Modifier.padding(22.dp))
+        Text(stringResource(R.string.media_play_error), Modifier.padding(22.dp))
     } else Column(Modifier.fillMaxSize()) {
         AndroidView(factory = { ctx ->
             object : VideoView(ctx) {
@@ -488,7 +489,7 @@ private fun MediaAttachment(attachment: CachedAttachment) {
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
             FilledTonalButton(enabled = !failed, onClick = {
                 if (playing) player?.pause() else player?.start()
-            }) { Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null); Text(if (playing) AppLanguage.get(context, R.string.pause) else AppLanguage.get(context, R.string.play)) }
+            }) { Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null); Text(if (playing) stringResource(R.string.pause) else stringResource(R.string.play)) }
         }
     }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -503,7 +504,6 @@ private fun MediaAttachment(attachment: CachedAttachment) {
 
 @Composable
 private fun TextAttachment(attachment: CachedAttachment) {
-    val context = LocalContext.current
     var text by remember(attachment.file) { mutableStateOf("") }
     var truncated by remember(attachment.file) { mutableStateOf(false) }
     var failed by remember(attachment.file) { mutableStateOf(false) }
@@ -528,8 +528,8 @@ private fun TextAttachment(attachment: CachedAttachment) {
         text = loaded.take(1_048_576)
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp)) {
-        if (failed) Text(AppLanguage.get(context, R.string.file_read_error), color = MaterialTheme.colorScheme.error)
-        if (truncated) Text(AppLanguage.get(context, R.string.file_truncated_message),
+        if (failed) Text(stringResource(R.string.file_read_error), color = MaterialTheme.colorScheme.error)
+        if (truncated) Text(stringResource(R.string.file_truncated_message),
             Modifier.padding(bottom = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(text, fontFamily = FontFamily.Monospace)
     }

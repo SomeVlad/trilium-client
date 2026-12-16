@@ -1,8 +1,6 @@
 package ru.vlad.triliumnotes.editor
 
 import android.annotation.SuppressLint
-import android.content.Context
-import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
@@ -346,8 +344,7 @@ private fun WebView.focusEditorAndShowKeyboard(options: String, canFocus: () -> 
     evaluateJavascript("window.pocketOptions=$options;window.pocket?.configure(window.pocketOptions);window.pocket?.focusForEditing()") { focused ->
         if (focused == "true" && canFocus()) postOnAnimation {
             if (!canFocus()) return@postOnAnimation
-            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
-                .showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+            windowInsetsController?.show(android.view.WindowInsets.Type.ime())
         }
     }
 }

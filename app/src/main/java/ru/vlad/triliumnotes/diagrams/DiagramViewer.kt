@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.diagrams
 
+import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
@@ -63,11 +64,11 @@ fun DiagramViewer(noteKey: String, kind: String, content: String, modifier: Modi
             Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!failed) CircularProgressIndicator(Modifier.testTag("diagram-package-loading"))
-                Text(AppLanguage.get(context, if (failed) R.string.diagram_download_failed else R.string.diagram_downloading),
+                Text(stringResource(if (failed) R.string.diagram_download_failed else R.string.diagram_downloading),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.testTag(if (failed) "diagram-package-error" else "diagram-package-status"))
                 if (failed) TextButton(onClick = { failed = false; attempt++ }, modifier = Modifier.testTag("diagram-package-retry")) {
-                    Text(AppLanguage.get(context, R.string.retry))
+                    Text(stringResource(R.string.retry))
                 }
             }
         }
@@ -99,7 +100,6 @@ private fun ReadyDiagramViewer(noteKey: String, kind: String, content: String, m
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.domStorageEnabled = false
-            settings.databaseEnabled = false
             settings.blockNetworkLoads = true
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             settings.javaScriptCanOpenWindowsAutomatically = false

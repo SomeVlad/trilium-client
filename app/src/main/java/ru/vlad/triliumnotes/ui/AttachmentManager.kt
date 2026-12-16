@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +23,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.R
 import ru.vlad.triliumnotes.data.AttachmentMeta
 
@@ -49,10 +49,10 @@ fun AttachmentManagerDialog(
         modifier = Modifier.testTag("attachment-manager-sheet")) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.8f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(AppLanguage.get(context, R.string.editor_attachments), Modifier.weight(1f),
+                Text(stringResource(R.string.editor_attachments), Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge)
                 IconButton(onClick = onDismiss, enabled = !busy) {
-                    Icon(Icons.Outlined.Close, AppLanguage.get(context, R.string.close))
+                    Icon(Icons.Outlined.Close, stringResource(R.string.close))
                 }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -61,12 +61,12 @@ fun AttachmentManagerDialog(
                     Text(message, color = MaterialTheme.colorScheme.error)
                     onRetry?.let { retry -> TextButton(onClick = retry, enabled = !busy,
                         modifier = Modifier.testTag("attachment-manager-retry")) {
-                        Text(AppLanguage.get(context, R.string.retry))
+                        Text(stringResource(R.string.retry))
                     } }
                 }
             }
             if (attachments.isEmpty() && !busy && error == null) {
-                Text(AppLanguage.get(context, R.string.editor_no_attachments), Modifier.padding(22.dp))
+                Text(stringResource(R.string.editor_no_attachments), Modifier.padding(22.dp))
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                 items(attachments, key = { it.id }) { attachment ->
@@ -78,14 +78,14 @@ fun AttachmentManagerDialog(
                         trailingContent = { Box {
                             IconButton(onClick = { actionsFor = attachment.id }, enabled = !busy,
                                 modifier = Modifier.testTag("attachment-actions-${attachment.id}")) {
-                                Icon(Icons.Outlined.MoreVert, AppLanguage.get(context, R.string.editor_attachment_actions, attachment.title))
+                                Icon(Icons.Outlined.MoreVert, stringResource(R.string.editor_attachment_actions, attachment.title))
                             }
                             DropdownMenu(expanded = actionsFor == attachment.id && !busy, onDismissRequest = { actionsFor = null }) {
-                                DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.editor_rename_attachment)) },
+                                DropdownMenuItem(text = { Text(stringResource(R.string.editor_rename_attachment)) },
                                     leadingIcon = { Icon(Icons.Outlined.Edit, null) },
                                     modifier = Modifier.testTag("attachment-rename-${attachment.id}"),
                                     onClick = { actionsFor = null; renaming = attachment; title = attachment.title })
-                                DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.editor_delete_attachment), color = MaterialTheme.colorScheme.error) },
+                                DropdownMenuItem(text = { Text(stringResource(R.string.editor_delete_attachment), color = MaterialTheme.colorScheme.error) },
                                     leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
                                     modifier = Modifier.testTag("attachment-delete-${attachment.id}"),
                                     onClick = { actionsFor = null; deleting = attachment })
@@ -96,21 +96,21 @@ fun AttachmentManagerDialog(
         }
     }
     renaming?.let { attachment ->
-        AlertDialog(onDismissRequest = { renaming = null }, title = { Text(AppLanguage.get(context, R.string.editor_rename_attachment)) },
+        AlertDialog(onDismissRequest = { renaming = null }, title = { Text(stringResource(R.string.editor_rename_attachment)) },
             text = { OutlinedTextField(value = title, onValueChange = { title = it }, singleLine = true,
                 modifier = Modifier.testTag("attachment-title")) },
             confirmButton = { TextButton(enabled = !busy && title.isNotBlank() && title.none { it.isISOControl() }, onClick = {
                 onRename(attachment, title.trim()); renaming = null
-            }) { Text(AppLanguage.get(context, R.string.editor_apply)) } },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text(AppLanguage.get(context, R.string.cancel)) } })
+            }) { Text(stringResource(R.string.editor_apply)) } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.cancel)) } })
     }
     deleting?.let { attachment ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text(AppLanguage.get(context, R.string.editor_delete_attachment)) },
-            text = { Text(AppLanguage.get(context, R.string.editor_delete_attachment_confirmation, attachment.title)) },
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text(stringResource(R.string.editor_delete_attachment)) },
+            text = { Text(stringResource(R.string.editor_delete_attachment_confirmation, attachment.title)) },
             confirmButton = { TextButton(enabled = !busy,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 onClick = { onDelete(attachment); deleting = null }) {
-                Text(AppLanguage.get(context, R.string.editor_delete_attachment))
-            } }, dismissButton = { TextButton(onClick = { deleting = null }) { Text(AppLanguage.get(context, R.string.cancel)) } })
+                Text(stringResource(R.string.editor_delete_attachment))
+            } }, dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) } })
     }
 }

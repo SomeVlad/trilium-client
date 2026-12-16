@@ -32,10 +32,7 @@ class ConnectionLanguageTest {
     @After fun clean() {
         models.clear()
         if (createdSessionFixture) session.delete()
-        val editor = app.getSharedPreferences("app-language", 0).edit()
-        if (previousLanguage == null) editor.remove("language")
-        else editor.putString("language", previousLanguage)
-        editor.commit()
+        AppLanguage.select(app, previousLanguage)
     }
 
     private fun model() = ConnectionViewModel(app).also { models.put("connection", it) }

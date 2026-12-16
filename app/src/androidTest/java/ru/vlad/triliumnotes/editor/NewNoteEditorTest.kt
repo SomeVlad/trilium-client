@@ -105,7 +105,7 @@ class NewNoteEditorTest {
         }
         ready()
         assertEquals("\"Без названия\"", js("document.getElementById('title').value"))
-        compose.onNodeWithContentDescription("Редактировать заметку").performClick()
+        compose.onNodeWithContentDescription(InstrumentationRegistry.getInstrumentation().targetContext.getString(ru.vlad.triliumnotes.R.string.edit_note)).performClick()
         compose.waitUntil(30_000) {
             js("Boolean(window.pocket.editor && !window.pocket.editor.isReadOnly && document.activeElement.classList.contains('ck-content'))") == "true"
         }

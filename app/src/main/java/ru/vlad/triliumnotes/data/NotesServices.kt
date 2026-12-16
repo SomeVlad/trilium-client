@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import android.util.AtomicFile
+import androidx.core.util.writeBytes
 import org.json.JSONObject
 import java.util.UUID
 import ru.vlad.triliumnotes.diagrams.DiagramPackages
@@ -118,11 +119,7 @@ class NotesServices internal constructor(
                     throw LegacyImportException(R.string.msg_legacy_attach_failed)
                 }
                 // This contains only an account hash. All original files remain available for recovery.
-                val marker = AtomicFile(File(app.filesDir, "legacy-imported"))
-                val output = marker.startWrite()
-                try { output.write(session.accountId.toByteArray()); marker.finishWrite(output) }
-                catch (error: Exception) { marker.failWrite(output); throw error }
-
+                AtomicFile(File(app.filesDir, "legacy-imported")).writeBytes(session.accountId.toByteArray())
             } finally { stage.deleteRecursively() }
         }
 

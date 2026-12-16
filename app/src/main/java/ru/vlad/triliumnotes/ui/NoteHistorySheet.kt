@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -84,7 +85,6 @@ fun NoteHistorySheet(
     currentDocument: NoteDocument? = null,
 ) {
     val context = LocalContext.current
-    fun label(id: Int): String = AppLanguage.get(context, id)
     var confirmRestore by remember(note.id, state.selected?.id) { mutableStateOf(false) }
     var comparing by remember(note.id, state.selected?.id) { mutableStateOf(false) }
     val preview = state.preview?.takeIf { it.revision.id == state.selected?.id && it.revision.noteId == note.id }
@@ -99,12 +99,12 @@ fun NoteHistorySheet(
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (state.selected != null) IconButton(onClick = onBack, enabled = !state.working) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, label(R.string.back))
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                 }
-                Text(label(R.string.history_title), Modifier.weight(1f),
+                Text(stringResource(R.string.history_title), Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = onDismiss, enabled = !state.working) {
-                    Icon(Icons.Default.Close, label(R.string.close))
+                    Icon(Icons.Default.Close, stringResource(R.string.close))
                 }
             }
             // The read-only preview already renders its title. Keep the compact title for list/diff/loading only.
@@ -115,13 +115,13 @@ fun NoteHistorySheet(
                 Row(Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp))
-                    Text(label(R.string.history_saving), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.history_saving), style = MaterialTheme.typography.bodyMedium)
                 }
             }
             state.error?.let { error ->
                 Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 10.dp)) {
                     Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = onRetry, enabled = !state.working) { Text(label(R.string.retry)) }
+                    TextButton(onClick = onRetry, enabled = !state.working) { Text(stringResource(R.string.retry)) }
                 }
             }
             if (state.selected == null) {
@@ -129,7 +129,7 @@ fun NoteHistorySheet(
                     horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onSaveRevision, enabled = !state.loading && !state.working,
                         modifier = Modifier.testTag("history-save-current")) {
-                        Text(label(R.string.history_save_current))
+                        Text(stringResource(R.string.history_save_current))
                     }
                 }
                 HorizontalDivider()
@@ -137,14 +137,14 @@ fun NoteHistorySheet(
                     state.loading -> HistoryLoading(Modifier.weight(1f))
                     state.revisions.isEmpty() && state.error == null -> Box(
                         Modifier.fillMaxWidth().weight(1f).padding(24.dp), contentAlignment = Alignment.Center) {
-                        Text(label(R.string.history_empty), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.history_empty), style = MaterialTheme.typography.bodyLarge)
                     }
                     else -> LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("history-revisions")) {
                         items(state.revisions, key = { it.id }) { revision ->
                             Column(Modifier.fillMaxWidth().clickable(enabled = !state.working) { onSelect(revision) }
                                 .padding(horizontal = 22.dp, vertical = 14.dp).testTag("history-revision-${revision.id}")) {
                                 Text(formatHistoryDate(revision.createdAt, AppLanguage.language(context))
-                                    ?: label(R.string.history_unknown_date), style = MaterialTheme.typography.labelLarge,
+                                    ?: stringResource(R.string.history_unknown_date), style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary)
                                 Spacer(Modifier.height(4.dp))
                                 Text(revision.title, style = MaterialTheme.typography.bodyLarge,
@@ -160,23 +160,23 @@ fun NoteHistorySheet(
                 }
             } else {
                 Text(formatHistoryDate(state.selected.createdAt, AppLanguage.language(context))
-                    ?: label(R.string.history_unknown_date), Modifier.padding(horizontal = 22.dp, vertical = 4.dp),
+                    ?: stringResource(R.string.history_unknown_date), Modifier.padding(horizontal = 22.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (state.selected.description.isNotBlank()) Text(state.selected.description,
                     Modifier.padding(horizontal = 22.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(label(R.string.history_read_only), Modifier.weight(1f),
+                    Text(stringResource(R.string.history_read_only), Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = { confirmRestore = true }, enabled = canRestore,
-                        modifier = Modifier.testTag("history-restore")) { Text(label(R.string.history_restore)) }
+                        modifier = Modifier.testTag("history-restore")) { Text(stringResource(R.string.history_restore)) }
                 }
                 HorizontalDivider()
                 if (preview != null && currentDocument != null) {
                     TextButton(onClick = { comparing = !comparing },
                         modifier = Modifier.padding(horizontal = 12.dp).testTag("history-compare")) {
-                        Text(label(if (comparing) R.string.diff_preview else R.string.diff_compare))
+                        Text(stringResource(if (comparing) R.string.diff_preview else R.string.diff_compare))
                     }
                 }
                 when {
@@ -184,7 +184,7 @@ fun NoteHistorySheet(
                     comparing && preview != null && currentDocument != null ->
                         NoteDiffView(preview, currentDocument, Modifier.fillMaxWidth().weight(1f))
                     preview != null -> RevisionPreview(preview, Modifier.fillMaxWidth().weight(1f), resourceLoader, serverUrl)
-                    state.error == null -> Text(label(R.string.history_preview_unavailable), Modifier.padding(22.dp))
+                    state.error == null -> Text(stringResource(R.string.history_preview_unavailable), Modifier.padding(22.dp))
                 }
             }
         }
@@ -192,13 +192,13 @@ fun NoteHistorySheet(
     if (confirmRestore && preview != null) {
         AlertDialog(onDismissRequest = { confirmRestore = false },
             modifier = Modifier.testTag("history-restore-confirmation"),
-            title = { Text(label(R.string.history_restore_title)) },
-            text = { Text(label(R.string.history_restore_message)) },
+            title = { Text(stringResource(R.string.history_restore_title)) },
+            text = { Text(stringResource(R.string.history_restore_message)) },
             confirmButton = {
                 TextButton(onClick = { confirmRestore = false; onRestore(preview) }, enabled = canRestore,
-                    modifier = Modifier.testTag("history-confirm-restore")) { Text(label(R.string.history_restore)) }
+                    modifier = Modifier.testTag("history-confirm-restore")) { Text(stringResource(R.string.history_restore)) }
             },
-            dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text(label(R.string.cancel)) } })
+            dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text(stringResource(R.string.cancel)) } })
     }
 }
 

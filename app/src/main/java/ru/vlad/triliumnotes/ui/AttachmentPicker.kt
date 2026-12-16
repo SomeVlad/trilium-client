@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.ui
 
+import androidx.compose.ui.res.stringResource
 import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.R
 
 /** Keep this controller above the note/loading branches so results register during process restoration. */
@@ -102,7 +102,6 @@ fun AttachmentPicker(
     controller: AttachmentPickerController? = null,
     visible: Boolean = true,
 ) {
-    val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
     val picker = controller ?: rememberAttachmentPickerController(onPicked, onCancelled)
     fun prepare(launch: () -> Unit) {
@@ -112,20 +111,20 @@ fun AttachmentPicker(
     // Receiving a system-picker result must outlive the editing toolbar that launched it.
     if (visible) Box(modifier) {
         IconButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.testTag("attach")) {
-            Icon(Icons.Outlined.AttachFile, AppLanguage.get(context, R.string.action_attach))
+            Icon(Icons.Outlined.AttachFile, stringResource(R.string.action_attach))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.editor_attach_camera)) },
+            DropdownMenuItem(text = { Text(stringResource(R.string.editor_attach_camera)) },
                 leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) }, onClick = {
                     expanded = false
                     prepare { picker.launchCamera() }
                 })
-            DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.action_attach_image)) },
+            DropdownMenuItem(text = { Text(stringResource(R.string.action_attach_image)) },
                 leadingIcon = { Icon(Icons.Outlined.Image, null) }, onClick = {
                     expanded = false
                     prepare { picker.launchImage() }
                 })
-            DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.action_attach_file)) },
+            DropdownMenuItem(text = { Text(stringResource(R.string.action_attach_file)) },
                 leadingIcon = { Icon(Icons.Outlined.AttachFile, null) }, onClick = {
                     expanded = false
                     prepare { picker.launchFile() }

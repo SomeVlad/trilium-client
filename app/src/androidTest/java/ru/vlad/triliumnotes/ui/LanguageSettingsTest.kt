@@ -1,6 +1,5 @@
 package ru.vlad.triliumnotes.ui
 
-import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -39,9 +38,7 @@ class LanguageSettingsTest {
     }
 
     @After fun restoreChoice() {
-        if (previousChoice == null) app.getSharedPreferences("app-language", Context.MODE_PRIVATE)
-            .edit().remove("language").commit()
-        else AppLanguage.select(app, requireNotNull(previousChoice))
+        AppLanguage.select(app, previousChoice)
     }
 
     private fun openTwoLanguageMenu() {

@@ -18,6 +18,13 @@ class TriliumAuthTest {
     @Before fun start() = server.start()
     @After fun stop() = server.shutdown()
 
+    @Test fun existingAccountAndOfflineContentHashesStayCompatible() {
+        assertEquals("95f4f067c674a179d620f92f2d31b67620464cc78dd7b971020c7520174aed17",
+            accountIdFor("https://notes.example.test/trilium"))
+        assertEquals("958070ed5400cff44569b77201ce962fdc5295120d04a6d8f9867be2945adabe",
+            sha256Hex("<p>Привет 🌳</p>"))
+    }
+
     private fun validValidation() {
         server.enqueue(MockResponse().setBody("""{"appVersion":"0.100.0"}"""))
         server.enqueue(MockResponse().setBody("""{"noteId":"root","title":"Root","type":"text","mime":"text/html","childBranchIds":[]}"""))

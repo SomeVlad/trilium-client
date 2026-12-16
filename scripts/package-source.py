@@ -466,7 +466,7 @@ def package(args: argparse.Namespace) -> None:
         "tree, distribution with complete source maps, locked npm packages, original\n"
         "TypeScript supplements, and all resolved Maven runtime source jars and POMs.\n"
         "SOURCE_MANIFEST.json records the original HTTPS URLs and SHA-256 checksums.\n\n"
-        "Build the app using JDK 17, Android SDK 36 and `./gradlew -PdemoBuild=true\n"
+        "Build the app using JDK 21, Android SDK 36 and `./gradlew -PdemoBuild=true\n"
         ":app:assembleDebug` (one shell command). The README explains local setup and\n"
         "signing a modified release with your own key. Local signing keys and personal\n"
         "connection settings are deliberately absent. Credentials are entered on the\n"

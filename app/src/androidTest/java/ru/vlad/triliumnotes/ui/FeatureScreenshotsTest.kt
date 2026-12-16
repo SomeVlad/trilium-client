@@ -2,7 +2,6 @@ package ru.vlad.triliumnotes.ui
 
 import android.graphics.Bitmap
 import android.os.SystemClock
-import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -21,8 +20,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -123,8 +120,7 @@ class FeatureScreenshotsTest {
         compose.runOnIdle {
             fun find(view: View): WebView? = if (view is WebView) view else if (view is ViewGroup)
                 (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it)) } else null
-            val roots = if (Build.VERSION.SDK_INT >= 29) WindowInspector.getGlobalWindowViews()
-                else ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).map { it.window.decorView }
+            val roots = WindowInspector.getGlobalWindowViews()
             requireNotNull(roots.firstNotNullOfOrNull(::find)).evaluateJavascript(expression) { result = it; latch.countDown() }
         }
         assertTrue(latch.await(10, TimeUnit.SECONDS))

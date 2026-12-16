@@ -4,6 +4,8 @@ import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.R
 import android.content.Context
 import android.util.AtomicFile
+import androidx.core.util.tryWrite
+import androidx.core.util.writeBytes
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -40,15 +42,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
 
     suspend fun markOfflineCopyAvailable() = withContext(Dispatchers.IO) {
         stateMutex.withLock {
-            val marker = AtomicFile(offlineMarker)
-            val output = marker.startWrite()
-            try {
-                output.write("1".toByteArray())
-                marker.finishWrite(output)
-            } catch (error: Exception) {
-                marker.failWrite(output)
-                throw error
-            }
+            AtomicFile(offlineMarker).writeBytes("1".toByteArray())
         }
     }
     private val stateMutex = Mutex()
@@ -336,7 +330,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
                 // A create baseline is an attempted-POST marker. Typing into
                 // an unsent local note must not manufacture that marker.
                 baseTitle = if (old?.kind == "create") old.baseTitle else old?.baseTitle ?: stored.meta.title,
-                baseHash = if (old?.kind == "create") old.baseHash else old?.baseHash ?: digest(stored.html),
+                baseHash = if (old?.kind == "create") old.baseHash else old?.baseHash ?: sha256Hex(stored.html),
                 revision = next.counter,
                 conflict = old?.conflict ?: false,
                 noteType = old?.noteType ?: stored.meta.type,
@@ -379,7 +373,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
                 title = old?.title ?: stored.meta.title,
                 html = updated,
                 baseTitle = if (old?.kind == "create") old.baseTitle else old?.baseTitle ?: stored.meta.title,
-                baseHash = if (old?.kind == "create") old.baseHash else old?.baseHash ?: digest(requireNotNull(stored.html)),
+                baseHash = if (old?.kind == "create") old.baseHash else old?.baseHash ?: sha256Hex(requireNotNull(stored.html)),
                 revision = next.counter,
                 noteType = old?.noteType ?: stored.meta.type,
                 noteMime = old?.noteMime ?: stored.meta.mime,
@@ -408,7 +402,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
                 old?.parentId ?: stored.meta.parentNoteIds.firstOrNull(), old?.title ?: stored.meta.title,
                 updated,
                 if (old?.kind == "create") old.baseTitle else old?.baseTitle ?: stored.meta.title,
-                if (old?.kind == "create") old.baseHash else old?.baseHash ?: digest(stored.html),
+                if (old?.kind == "create") old.baseHash else old?.baseHash ?: sha256Hex(stored.html),
                 next.counter, old?.conflict ?: false, old?.noteType ?: stored.meta.type,
                 old?.noteMime ?: stored.meta.mime, old?.remoteMissing ?: false)
         }
@@ -430,7 +424,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
                 old?.parentId ?: stored.meta.parentNoteIds.firstOrNull(), old?.title ?: stored.meta.title,
                 (old?.html ?: stored.html) + html,
                 if (old?.kind == "create") old.baseTitle else old?.baseTitle ?: stored.meta.title,
-                if (old?.kind == "create") old.baseHash else old?.baseHash ?: digest(stored.html),
+                if (old?.kind == "create") old.baseHash else old?.baseHash ?: sha256Hex(stored.html),
                 next.counter, old?.conflict ?: false, old?.noteType ?: stored.meta.type,
                 old?.noteMime ?: stored.meta.mime, old?.remoteMissing ?: false)
             next.captures += marker
@@ -978,7 +972,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
                 if (pending?.kind == "create") {
                     if (remote.hasTextContent && remote.type !in setOf("file", "image")) {
                         next.pending[node.id] = pending.copy(kind = "copy-update", html = remapTreeReferences(pending.html, remap, api.serverUrl),
-                            baseTitle = remote.title, baseHash = digest(""))
+                            baseTitle = remote.title, baseHash = sha256Hex(""))
                     } else {
                         // Binary bytes have already been streamed; no text PUT may overwrite them.
                         next.pending.remove(node.id)
@@ -988,7 +982,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
                     if (entry.draft?.kind == "create") next.trash[node.id] = entry.copy(draft =
                         if (!remote.hasTextContent || remote.type in setOf("file", "image")) null else entry.draft.copy(
                             kind = "copy-update", html = remapTreeReferences(entry.draft.html, remap, api.serverUrl),
-                            baseTitle = remote.title, baseHash = digest("")))
+                            baseTitle = remote.title, baseHash = sha256Hex("")))
                 }
                 next.attachments[node.id] = remoteCatalogs[node.id].orEmpty()
             }
@@ -1005,19 +999,11 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
 
     private fun copyAtomic(source: File, destination: File) {
         destination.parentFile?.mkdirs()
-        val atomic = AtomicFile(destination)
-        val output = atomic.startWrite()
-        try {
-            source.inputStream().use { it.copyTo(output) }
-            atomic.finishWrite(output)
-        } catch (error: Throwable) { atomic.failWrite(output); throw error }
+        AtomicFile(destination).tryWrite { output -> source.inputStream().use { it.copyTo(output) } }
     }
 
     private fun writeAtomicText(destination: File, value: String) {
-        val atomic = AtomicFile(destination)
-        val output = atomic.startWrite()
-        try { output.write(value.toByteArray()); atomic.finishWrite(output) }
-        catch (error: Throwable) { atomic.failWrite(output); throw error }
+        AtomicFile(destination).writeBytes(value.toByteArray())
     }
 
     private suspend fun syncTreeOperation(operation: TreeOperation) {
@@ -1182,7 +1168,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
         } else {
             val html = api.getContent(pending.noteId)
             val matchesCurrent = existing.title == serverTitle(pending.title) && html == pending.html
-            val matchesAttempt = existing.title == pending.baseTitle && digest(html) == pending.baseHash
+            val matchesAttempt = existing.title == pending.baseTitle && sha256Hex(html) == pending.baseHash
             if ((!matchesCurrent && !matchesAttempt) || pending.parentId !in existing.parentNoteIds) {
                 markConflict(pending.noteId, existing, html)
                 return
@@ -1261,7 +1247,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
     }
 
     private fun diverged(pending: Pending, remote: NoteMeta, html: String): Boolean =
-        (digest(html) != pending.baseHash && html != pending.html) ||
+        (sha256Hex(html) != pending.baseHash && html != pending.html) ||
             (remote.title != pending.baseTitle && remote.title != serverTitle(pending.title))
 
     private fun supportsUpdate(note: NoteMeta, pending: Pending): Boolean =
@@ -1283,7 +1269,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
         if (draft != null && draft.kind !in setOf("update", "copy-update")) return@change
         next.counter++
         next.pending[noteId] = (draft ?: Pending("update", noteId, null, owner.meta.parentNoteIds.firstOrNull(),
-            owner.meta.title, owner.html, owner.meta.title, digest(owner.html), next.counter,
+            owner.meta.title, owner.html, owner.meta.title, sha256Hex(owner.html), next.counter,
             noteType = owner.meta.type, noteMime = owner.meta.mime)).copy(
                 conflict = true, remoteMissing = true, revision = next.counter)
     }
@@ -1301,7 +1287,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
             next.pending[snapshot.noteId]?.takeIf { it.kind == "create" }?.let { current ->
                 marked = true
                 next.pending[snapshot.noteId] = current.copy(
-                    baseTitle = title, baseHash = digest(snapshot.html),
+                    baseTitle = title, baseHash = sha256Hex(snapshot.html),
                 )
             }
         }
@@ -1333,7 +1319,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
                 } else {
                     next.pending[snapshot.noteId] = current.copy(
                         kind = "update", baseTitle = remote.title,
-                        baseHash = digest(html), conflict = false,
+                        baseHash = sha256Hex(html), conflict = false,
                     )
                 }
             }
@@ -1357,7 +1343,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
                 next.pending.remove(snapshot.noteId)
             } else if (current != null && current.kind == snapshot.kind) {
                 next.pending[snapshot.noteId] = current.copy(
-                    kind = current.kind, baseTitle = serverTitle(snapshot.title), baseHash = digest(html),
+                    kind = current.kind, baseTitle = serverTitle(snapshot.title), baseHash = sha256Hex(html),
                     conflict = false,
                 )
             }
@@ -1531,14 +1517,7 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
             .put("remoteTrash", JSONArray(next.remoteTrash.values.map { item -> JSONObject().put("noteId", item.noteId)
                 .put("title", item.title).put("deletedAt", item.deletedAt).put("canRestore", item.canRestore) }))
             .toString().toByteArray(Charsets.UTF_8)
-        val stream = file.startWrite()
-        try {
-            stream.write(bytes)
-            file.finishWrite(stream)
-        } catch (error: Exception) {
-            file.failWrite(stream)
-            throw error
-        }
+        file.writeBytes(bytes)
     }
 
     private fun offlineError(error: Exception): IOException =
@@ -1680,9 +1659,6 @@ private fun NoteMeta.toJson(): JSONObject = JSONObject()
 private val weakParents = setOf("_share", "_lbBookmarks")
 
 private fun newId(): String = UUID.randomUUID().toString().replace("-", "")
-
-private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
-    .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
 private fun serverTitle(title: String): String = title.ifBlank { "Без названия" }
 

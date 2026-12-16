@@ -1,6 +1,6 @@
 package ru.vlad.triliumnotes.editor
 
-import android.content.Context
+import ru.vlad.triliumnotes.AppLanguage
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.LocaleList
@@ -40,19 +40,16 @@ import java.util.concurrent.atomic.AtomicReference
 @RunWith(Parameterized::class)
 class EditorLocalizationTest(private val systemLocale: String, private val language: String) {
     @get:Rule val compose = createComposeRule()
-    private val languagePreferences get() = InstrumentationRegistry.getInstrumentation().targetContext
-        .applicationContext.getSharedPreferences("app-language", Context.MODE_PRIVATE)
+    private val app get() = InstrumentationRegistry.getInstrumentation().targetContext
     private var previousChoice: String? = null
 
     @Before fun useAutomaticLanguageForLocaleMatrix() {
-        previousChoice = languagePreferences.getString("language", null)
-        languagePreferences.edit().remove("language").commit()
+        previousChoice = AppLanguage.preference(app)
+        AppLanguage.select(app, null)
     }
 
     @After fun restoreLanguageChoice() {
-        val edit = languagePreferences.edit()
-        previousChoice?.let { edit.putString("language", it) } ?: edit.remove("language")
-        edit.commit()
+        AppLanguage.select(app, previousChoice)
     }
 
     companion object {
@@ -147,7 +144,7 @@ class EditorLocalizationTest(private val systemLocale: String, private val langu
 
     @Test fun savedLanguageOverridesSystemLocaleWithoutChangingBilingualContent() {
         val chosen = if (language == "en") "ru" else "en"
-        languagePreferences.edit().putString("language", chosen).commit()
+        AppLanguage.select(app, chosen)
         val original = "<p class='keep'>Название / Title &amp; текст</p>" +
             "<iframe src='https://example.org/video'></iframe><custom-widget data-test='keep'>User text</custom-widget>" +
             "<div data-url='https://example.org/preview'></div>"

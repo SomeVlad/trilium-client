@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.AtomicFile
+import androidx.core.util.tryWrite
+import androidx.core.util.writeBytes
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,9 +79,8 @@ class CaptureInbox(context: Context) {
             val mime = resolver.getType(uri)?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
                 ?.takeIf { validMime(it) && '*' !in it } ?: intent.type?.takeIf { validMime(it) && '*' !in it } ?: "application/octet-stream"
             val output = AtomicFile(File(folder, "part-$attachmentId"))
-            val stream = output.startWrite()
             var size = 0L
-            try {
+            output.tryWrite { stream ->
                 (resolver.openInputStream(uri) ?: throw IOException("Missing share stream")).use { input ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
@@ -90,8 +91,7 @@ class CaptureInbox(context: Context) {
                         stream.write(buffer, 0, count)
                     }
                 }
-                output.finishWrite(stream)
-            } catch (error: Throwable) { output.failWrite(stream); throw error }
+            }
             total += size
             capture = capture.copy(attachments = capture.attachments + CapturedAttachment(attachmentId, name, mime, size))
             save(folder, capture, complete = false)
@@ -128,10 +128,7 @@ class CaptureInbox(context: Context) {
     /** Explicit user cancellation, or successful delivery. A tombstone prevents activity replay. */
     fun discard(id: String) = synchronized(LOCK) {
         val folder = folder(id)
-        val tombstone = AtomicFile(File(directory, "$id.done"))
-        val stream = tombstone.startWrite()
-        try { stream.write(1); tombstone.finishWrite(stream) }
-        catch (error: Throwable) { tombstone.failWrite(stream); throw error }
+        AtomicFile(File(directory, "$id.done")).tryWrite { stream -> stream.write(1) }
         folder.deleteRecursively()
         refresh()
     }
@@ -170,10 +167,7 @@ class CaptureInbox(context: Context) {
             .put("attachments", JSONArray(capture.attachments.map {
                 JSONObject().put("id", it.id).put("title", it.title).put("mime", it.mime).put("size", it.size)
             }))
-        val output = AtomicFile(File(folder, "capture.json"))
-        val stream = output.startWrite()
-        try { stream.write(data.toString().toByteArray(Charsets.UTF_8)); output.finishWrite(stream) }
-        catch (error: Throwable) { output.failWrite(stream); throw error }
+        AtomicFile(File(folder, "capture.json")).writeBytes(data.toString().toByteArray(Charsets.UTF_8))
     }
     private fun validateExternalUri(uri: Uri) {
         require(uri.scheme == "content" && !uri.authority.isNullOrBlank()) { "Only granted content URIs are supported" }
@@ -190,11 +184,10 @@ class CaptureInbox(context: Context) {
         internal fun validMime(value: String?) = value != null && value.length <= 127 && value.matches(Regex("[a-zA-Z0-9!#$&^_.+*\\-]+/[a-zA-Z0-9!#$&^_.+*\\-]+"))
         internal fun safeTitle(value: String) = value.substringAfterLast('/').substringAfterLast('\\')
             .filter { !it.isISOControl() }.trim().take(240).ifBlank { "attachment" }
-        @Suppress("DEPRECATION")
         internal fun shareUris(intent: Intent): List<Uri> {
             val streams = if (intent.action == Intent.ACTION_SEND_MULTIPLE)
-                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
-            else listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
             val clip = intent.clipData
             return (streams + (0 until (clip?.itemCount ?: 0)).mapNotNull { clip?.getItemAt(it)?.uri }).distinct()
         }

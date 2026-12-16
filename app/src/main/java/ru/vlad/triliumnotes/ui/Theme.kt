@@ -6,6 +6,12 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalConfiguration
+import ru.vlad.triliumnotes.AppLanguage
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -31,6 +37,8 @@ private val Light = lightColorScheme(
 
 @Composable
 fun NotesTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val localized = remember(context, LocalConfiguration.current) { AppLanguage.context(context) }
     MaterialTheme(
         colorScheme = if (isSystemInDarkTheme()) Dark else Light,
         typography = Typography(
@@ -40,6 +48,11 @@ fun NotesTheme(content: @Composable () -> Unit) {
             bodyLarge = TextStyle(fontSize = 17.sp, lineHeight = 27.sp),
             bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
             labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
-        ), content = content,
-    )
+        ),
+    ) {
+        CompositionLocalProvider(
+            LocalResources provides localized.resources,
+            content = content,
+        )
+    }
 }

@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.editor
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -26,11 +27,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.R
 
 /** UI state only: finding and navigation never write the note's source. */
@@ -64,29 +63,28 @@ fun rememberNoteSearchState(noteKey: String): NoteSearchState = remember(noteKey
 
 @Composable
 fun NoteSearchBar(state: NoteSearchState, onClose: () -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             TextField(
                 value = state.query, onValueChange = { state.query = it }, singleLine = true,
-                placeholder = { Text(AppLanguage.get(context, R.string.note_search_hint)) },
+                placeholder = { Text(stringResource(R.string.note_search_hint)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { state.next() }),
                 modifier = Modifier.weight(1f).focusRequester(focus).testTag("note-search-query"),
             )
-            Text(AppLanguage.get(context, R.string.note_search_count, state.currentMatch + 1, state.matchCount),
+            Text(stringResource(R.string.note_search_count, state.currentMatch + 1, state.matchCount),
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.padding(horizontal = 6.dp).testTag("note-search-count"))
             IconButton(onClick = state::previous, enabled = state.matchCount > 0) {
-                Icon(Icons.Default.KeyboardArrowUp, AppLanguage.get(context, R.string.note_search_previous))
+                Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.note_search_previous))
             }
             IconButton(onClick = state::next, enabled = state.matchCount > 0) {
-                Icon(Icons.Default.KeyboardArrowDown, AppLanguage.get(context, R.string.note_search_next))
+                Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.note_search_next))
             }
             IconButton(onClick = onClose) {
-                Icon(Icons.Default.Close, AppLanguage.get(context, R.string.note_search_close))
+                Icon(Icons.Default.Close, stringResource(R.string.note_search_close))
             }
         }
     }

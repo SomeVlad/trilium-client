@@ -150,8 +150,7 @@ class DiagramPackageUiTest {
             }
         } finally {
             fixtures.forEach(DiagramTestPackages::close)
-            val edit = context.getSharedPreferences("app-language", 0).edit()
-            if (previousLanguage == null) edit.remove("language").commit() else edit.putString("language", previousLanguage).commit()
+            AppLanguage.select(context, previousLanguage)
         }
     }
 

@@ -34,9 +34,7 @@ class ConnectionTotpTest {
     @After fun clean() {
         models.clear()
         server.shutdown()
-        val editor = app.getSharedPreferences("app-language", 0).edit()
-        if (previousLanguage == null) editor.remove("language") else editor.putString("language", previousLanguage)
-        editor.commit()
+        AppLanguage.select(app, previousLanguage)
     }
 
     private fun model() = ConnectionViewModel(app).also {

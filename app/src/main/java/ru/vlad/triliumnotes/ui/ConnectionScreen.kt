@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.R
@@ -41,7 +42,6 @@ fun ConnectionScreen(
     onCredentialsChanged: () -> Unit = {},
     onConnect: (String, String, Boolean, Boolean, String?) -> Unit,
 ) {
-    val context = LocalContext.current
     var server by rememberSaveable { mutableStateOf("") }
     // Secrets deliberately do not enter Android's saved instance state.
     var secret by remember { mutableStateOf("") }
@@ -68,18 +68,18 @@ fun ConnectionScreen(
             .padding(horizontal = 24.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
                 Spacer(Modifier.height(24.dp))
-                Text(AppLanguage.get(context, R.string.app_name), style = MaterialTheme.typography.headlineLarge)
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
                 Spacer(Modifier.height(10.dp))
-                Text(AppLanguage.get(context, R.string.connect_intro), style = MaterialTheme.typography.bodyLarge,
+                Text(stringResource(R.string.connect_intro), style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(32.dp))
                 OutlinedTextField(server, { server = it; onCredentialsChanged() }, Modifier.fillMaxWidth().testTag("connection-server"),
-                    label = { Text(AppLanguage.get(context, R.string.server_address)) }, placeholder = { Text(AppLanguage.get(context, R.string.server_example)) },
+                    label = { Text(stringResource(R.string.server_address)) }, placeholder = { Text(stringResource(R.string.server_example)) },
                     singleLine = true, enabled = !busy && !storageFailed,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next))
                 Spacer(Modifier.height(16.dp))
                 OutlinedTextField(secret, { secret = it; onCredentialsChanged() }, Modifier.fillMaxWidth().testTag("connection-secret"),
-                    label = { Text(if (useToken) AppLanguage.get(context, R.string.etapi_token) else AppLanguage.get(context, R.string.trilium_password)) }, singleLine = true,
+                    label = { Text(if (useToken) stringResource(R.string.etapi_token) else stringResource(R.string.trilium_password)) }, singleLine = true,
                     enabled = !busy && !storageFailed,
                     visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password,
@@ -87,14 +87,14 @@ fun ConnectionScreen(
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                     trailingIcon = { IconButton(onClick = { visible = !visible }) {
                         Icon(if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            if (visible) AppLanguage.get(context, R.string.hide) else AppLanguage.get(context, R.string.show))
+                            if (visible) stringResource(R.string.hide) else stringResource(R.string.show))
                     } })
                 if (showTotp) {
                     Spacer(Modifier.height(16.dp))
                     OutlinedTextField(totpToken, { totpToken = it },
                         Modifier.fillMaxWidth().testTag("connection-totp"),
-                        label = { Text(AppLanguage.get(context, R.string.totp_code)) },
-                        supportingText = { Text(AppLanguage.get(context, R.string.totp_help)) },
+                        label = { Text(stringResource(R.string.totp_code)) },
+                        supportingText = { Text(stringResource(R.string.totp_help)) },
                         singleLine = true, enabled = !busy && !storageFailed,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -102,17 +102,17 @@ fun ConnectionScreen(
                 }
                 if (useToken) {
                     Spacer(Modifier.height(8.dp))
-                    Text(AppLanguage.get(context, R.string.token_help),
+                    Text(stringResource(R.string.token_help),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { useToken = !useToken; secret = ""; visible = false; onCredentialsChanged() }, enabled = !busy && !storageFailed,
                     modifier = Modifier.testTag("connection-mode")) {
-                    Text(if (useToken) AppLanguage.get(context, R.string.use_password) else AppLanguage.get(context, R.string.use_token))
+                    Text(if (useToken) stringResource(R.string.use_password) else stringResource(R.string.use_token))
                 }
                 if (http) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(allowHttp, { allowHttp = it; onCredentialsChanged() }, enabled = !busy)
-                        Text(AppLanguage.get(context, R.string.allow_http), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.allow_http), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 error?.let {
@@ -133,10 +133,10 @@ fun ConnectionScreen(
                             color = MaterialTheme.colorScheme.onPrimaryContainer)
                         Spacer(Modifier.width(10.dp))
                     }
-                    Text(if (busy) AppLanguage.get(context, R.string.connecting) else AppLanguage.get(context, R.string.connect))
+                    Text(if (busy) stringResource(R.string.connecting) else stringResource(R.string.connect))
                 }
                 if (storageFailed) {
-                    TextButton(onClick = onResetStorage, enabled = !busy) { Text(AppLanguage.get(context, R.string.reset_connection)) }
+                    TextButton(onClick = onResetStorage, enabled = !busy) { Text(stringResource(R.string.reset_connection)) }
                 }
                 LanguageSetting(onLanguageSelected, enabled = !busy)
             }
@@ -155,36 +155,35 @@ fun ConnectionSettingsScreen(
     onDisconnect: () -> Unit,
     onLanguageSelected: (String) -> Unit = {},
 ) {
-    val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
     BackHandler { if (!busy) onBack() }
-    Scaffold(topBar = { TopAppBar(title = { Text(AppLanguage.get(context, R.string.connection_settings)) }, navigationIcon = {
-        IconButton(onClick = onBack, enabled = !busy) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, AppLanguage.get(context, R.string.back)) }
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.connection_settings)) }, navigationIcon = {
+        IconButton(onClick = onBack, enabled = !busy) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) }
     }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp)) {
-            Text(AppLanguage.get(context, R.string.trilium_server), style = MaterialTheme.typography.labelLarge,
+            Text(stringResource(R.string.trilium_server), style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             Text(serverUrl, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(24.dp))
-            Text(AppLanguage.get(context, R.string.disconnect_help),
+            Text(stringResource(R.string.disconnect_help),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (pendingCount > 0) {
                 Spacer(Modifier.height(12.dp))
-                Text(AppLanguage.get(context, R.string.pending_retained, pendingCount),
+                Text(stringResource(R.string.pending_retained, pendingCount),
                     style = MaterialTheme.typography.bodyMedium)
             }
             error?.let { Spacer(Modifier.height(12.dp)); Text(it, color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.height(24.dp))
             OutlinedButton(onClick = { confirm = true }, enabled = !busy,
-                modifier = Modifier.testTag("connection-disconnect")) { Text(AppLanguage.get(context, R.string.change_server)) }
+                modifier = Modifier.testTag("connection-disconnect")) { Text(stringResource(R.string.change_server)) }
             LanguageSetting(onLanguageSelected, enabled = !busy)
         }
     }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(AppLanguage.get(context, R.string.disconnect_title)) },
-        text = { Text(AppLanguage.get(context, R.string.disconnect_message)) },
-        confirmButton = { TextButton(onClick = { confirm = false; onDisconnect() }) { Text(AppLanguage.get(context, R.string.sign_out)) } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text(AppLanguage.get(context, R.string.cancel)) } })
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(stringResource(R.string.disconnect_title)) },
+        text = { Text(stringResource(R.string.disconnect_message)) },
+        confirmButton = { TextButton(onClick = { confirm = false; onDisconnect() }) { Text(stringResource(R.string.sign_out)) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
 /** The menu deliberately offers only the two supported languages. */
@@ -195,19 +194,19 @@ private fun LanguageSetting(onSelected: (String) -> Unit, enabled: Boolean = tru
     var expanded by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(AppLanguage.get(context, R.string.language), style = MaterialTheme.typography.bodyMedium,
+        Text(stringResource(R.string.language), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box {
             TextButton(onClick = { expanded = true }, enabled = enabled,
                 modifier = Modifier.testTag("language-selector")) {
-                Text(AppLanguage.get(context, if (selected == "en") R.string.language_english else R.string.language_russian))
+                Text(stringResource(if (selected == "en") R.string.language_english else R.string.language_russian))
                 Spacer(Modifier.width(6.dp))
                 Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
                 modifier = Modifier.testTag("language-menu")) {
                 listOf("ru" to R.string.language_russian, "en" to R.string.language_english).forEach { (language, label) ->
-                    DropdownMenuItem(text = { Text(AppLanguage.get(context, label)) },
+                    DropdownMenuItem(text = { Text(stringResource(label)) },
                         modifier = Modifier.testTag("language-option-$language"),
                         trailingIcon = { if (selected == language) Icon(Icons.Outlined.Check, contentDescription = null) },
                         onClick = { expanded = false; onSelected(language) })

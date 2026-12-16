@@ -1,16 +1,15 @@
 package ru.vlad.triliumnotes
 
-import android.content.Context
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import ru.vlad.triliumnotes.capture.CaptureInbox
-import ru.vlad.triliumnotes.capture.QuickNoteWidget
 import ru.vlad.triliumnotes.capture.QuickNoteRequest
-import androidx.compose.ui.platform.LocalContext
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -56,28 +55,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(AppLanguage.context(newBase))
-    }
-
     private fun selectLanguage(language: String) {
-        val previous = AppLanguage.language(this)
-        // Persist even when the automatic default already matches the explicit choice.
         AppLanguage.select(this, language)
-        connection.refreshLanguage()
-        QuickNoteWidget.updateAll(this)
-        if (previous != language) recreate()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Only a retained model can hold an error in the previous language.
+        if (savedInstanceState != null) connection.refreshLanguage()
         quickNoteRequest = QuickNoteRequest.restore(intent, savedInstanceState)
         captureIdsAtLastIntent = captureInbox.entries.value.map { it.id }.toSet()
         enableEdgeToEdge()
         setContent {
-            val context = LocalContext.current
             NotesTheme {
                 val state by connection.state.collectAsStateWithLifecycle()
+                ReportDrawnWhen { !state.restoring }
                 val services = state.services
                 when {
                     state.restoring -> Surface { Box(Modifier.fillMaxSize()) }
@@ -108,15 +100,15 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 state.legacySession?.let { session ->
-                    AlertDialog(onDismissRequest = {}, title = { Text(AppLanguage.get(context, R.string.legacy_title)) },
-                        text = { Text(AppLanguage.get(context, R.string.legacy_message, session.serverUrl) +
-                            (state.legacyPendingCount?.let { "\n\n" + AppLanguage.get(context, R.string.legacy_pending, it) } ?: "") +
+                    AlertDialog(onDismissRequest = {}, title = { Text(stringResource(R.string.legacy_title)) },
+                        text = { Text(stringResource(R.string.legacy_message, session.serverUrl) +
+                            (state.legacyPendingCount?.let { "\n\n" + stringResource(R.string.legacy_pending, it) } ?: "") +
                             (state.error?.let { "\n\n$it" } ?: "")) },
                         confirmButton = { TextButton(onClick = { connection.finishLegacyImport(true) }, enabled = !state.busy) {
-                            Text(AppLanguage.get(context, R.string.legacy_confirm))
+                            Text(stringResource(R.string.legacy_confirm))
                         } },
                         dismissButton = { TextButton(onClick = { connection.finishLegacyImport(false) }, enabled = !state.busy) {
-                            Text(AppLanguage.get(context, R.string.legacy_skip))
+                            Text(stringResource(R.string.legacy_skip))
                         } })
                 }
             }

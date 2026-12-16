@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.AtomicFile
+import androidx.core.util.tryWrite
+import androidx.core.util.writeBytes
 import android.webkit.MimeTypeMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -111,9 +113,7 @@ class AttachmentUploadQueue(
             val stage = File(directory, ".stage-${upload.uploadId}")
             if (!stage.mkdirs()) throw IOException("Could not stage attachment")
             try {
-                val target = AtomicFile(File(stage, "content"))
-                val output = target.startWrite()
-                try {
+                AtomicFile(File(stage, "content")).tryWrite { output ->
                     val input = resolver.openInputStream(uri) ?: throw IOException("Could not open attachment")
                     input.use {
                         val chunk = ByteArray(8192)
@@ -125,10 +125,6 @@ class AttachmentUploadQueue(
                         }
                     }
                     currentCoroutineContext().ensureActive()
-                    target.finishWrite(output)
-                } catch (error: Throwable) {
-                    target.failWrite(output)
-                    throw error
                 }
                 save(stage, upload)
                 if (!stage.renameTo(File(directory, upload.uploadId))) throw IOException("Could not commit attachment")
@@ -163,9 +159,7 @@ class AttachmentUploadQueue(
         stage.deleteRecursively()
         if (!stage.mkdirs()) throw IOException("Could not stage attachment")
         try {
-            val atomic = AtomicFile(File(stage, "content"))
-            val output = atomic.startWrite()
-            try {
+            AtomicFile(File(stage, "content")).tryWrite { output ->
                 file.inputStream().use { input ->
                     val bytes = ByteArray(8192)
                     while (true) {
@@ -175,8 +169,7 @@ class AttachmentUploadQueue(
                         output.write(bytes, 0, count)
                     }
                 }
-                atomic.finishWrite(output)
-            } catch (error: Throwable) { atomic.failWrite(output); throw error }
+            }
             save(stage, upload)
             if (!stage.renameTo(destination)) throw IOException("Could not commit attachment")
             mutable.value = mutable.value.copy(pendingCount = activeEntries().size, error = null)
@@ -250,10 +243,8 @@ class AttachmentUploadQueue(
                         }
                         appendReference(upload, attachment)
                         val completedDirectory = File(directory, ".completed").apply { mkdirs() }
-                        val completion = AtomicFile(File(completedDirectory, upload.uploadId))
-                        val completionOutput = completion.startWrite()
-                        try { completionOutput.write(upload.originalOwner.toByteArray(Charsets.UTF_8)); completion.finishWrite(completionOutput) }
-                        catch (error: Throwable) { completion.failWrite(completionOutput); throw error }
+                        AtomicFile(File(completedDirectory, upload.uploadId))
+                            .writeBytes(upload.originalOwner.toByteArray(Charsets.UTF_8))
                         // The note reference is now in the existing durable edit queue.
                         // Remove metadata first; an orphan content file is never re-enqueued.
                         AtomicFile(File(folder, "entry.json")).delete()
@@ -314,15 +305,7 @@ class AttachmentUploadQueue(
             .put("attachmentId", upload.attachmentId).put("contentUploaded", upload.contentUploaded)
             .put("insertionAnchor", upload.insertionAnchor)
             .put("generation", upload.generation).put("originalOwner", upload.originalOwner)
-        val atomic = AtomicFile(File(folder, "entry.json"))
-        val output = atomic.startWrite()
-        try {
-            output.write(json.toString().toByteArray(Charsets.UTF_8))
-            atomic.finishWrite(output)
-        } catch (error: Throwable) {
-            atomic.failWrite(output)
-            throw error
-        }
+        AtomicFile(File(folder, "entry.json")).writeBytes(json.toString().toByteArray(Charsets.UTF_8))
     }
 
     private fun read(folder: File): PendingAttachmentUpload {

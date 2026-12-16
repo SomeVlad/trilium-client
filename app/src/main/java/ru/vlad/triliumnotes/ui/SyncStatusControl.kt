@@ -1,8 +1,6 @@
 package ru.vlad.triliumnotes.ui
 
-import android.content.Context
-import androidx.compose.ui.platform.LocalContext
-import ru.vlad.triliumnotes.AppLanguage
+import androidx.compose.ui.res.stringResource
 import ru.vlad.triliumnotes.R
 
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +52,6 @@ internal fun SyncStatusControl(
     viewError: String? = null,
     onOpenConflict: (() -> Unit)? = null,
 ) {
-    val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var showDetails by rememberSaveable { mutableStateOf(false) }
     val conflicts = sync.conflicts.size
@@ -72,15 +69,15 @@ internal fun SyncStatusControl(
         else -> Icons.Outlined.CloudDownload
     }
     val description = when {
-        conflicts > 0 -> AppLanguage.get(context, R.string.conflict_count, conflicts)
-        hasAlert -> AppLanguage.get(context, R.string.sync_error)
-        queued > 0 && sync.isSyncing -> AppLanguage.get(context, R.string.sending_count, queued)
-        queued > 0 -> AppLanguage.get(context, R.string.unsent_count, queued)
-        !networkAvailable -> AppLanguage.get(context, R.string.no_internet)
-        offline.initialDownload -> initialOfflineProgressText(context, offline)
-        offline.available -> AppLanguage.get(context, R.string.available_offline)
-        active -> AppLanguage.get(context, R.string.updating_notes)
-        else -> AppLanguage.get(context, R.string.offline_not_ready)
+        conflicts > 0 -> stringResource(R.string.conflict_count, conflicts)
+        hasAlert -> stringResource(R.string.sync_error)
+        queued > 0 && sync.isSyncing -> stringResource(R.string.sending_count, queued)
+        queued > 0 -> stringResource(R.string.unsent_count, queued)
+        !networkAvailable -> stringResource(R.string.no_internet)
+        offline.initialDownload -> initialOfflineProgressText(offline)
+        offline.available -> stringResource(R.string.available_offline)
+        active -> stringResource(R.string.updating_notes)
+        else -> stringResource(R.string.offline_not_ready)
     }
     val badgeCount = if (conflicts > 0) conflicts else queued
     val tint = when {
@@ -88,9 +85,10 @@ internal fun SyncStatusControl(
         queued > 0 -> colors.primary
         else -> colors.onSurfaceVariant
     }
+    val statusLabel = stringResource(R.string.sync_status_description, description)
     IconButton(onClick = { showDetails = true },
         modifier = modifier.testTag("sync-status").semantics {
-            contentDescription = AppLanguage.get(context, R.string.sync_status_description, description)
+            contentDescription = statusLabel
         }) {
         BadgedBox(badge = {
             if (badgeCount > 0) Badge(Modifier.clearAndSetSemantics {},
@@ -111,32 +109,32 @@ internal fun SyncStatusControl(
     if (showDetails) {
         AlertDialog(onDismissRequest = { showDetails = false },
             modifier = Modifier.testTag("sync-status-dialog"),
-            title = { Text(AppLanguage.get(context, R.string.sync)) },
+            title = { Text(stringResource(R.string.sync)) },
             text = {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (!networkAvailable) Text(AppLanguage.get(context, R.string.no_internet_message))
-                    if (offline.initialDownload) Text(initialOfflineProgressText(context, offline))
-                    else if (offline.isRunning) Text(AppLanguage.get(context, R.string.updating_offline))
-                    else if (offline.available) Text(AppLanguage.get(context, R.string.notes_available_offline))
-                    else Text(AppLanguage.get(context, R.string.offline_not_downloaded))
-                    if (fromCache && networkAvailable) Text(AppLanguage.get(context, R.string.showing_cached_notes))
+                    if (!networkAvailable) Text(stringResource(R.string.no_internet_message))
+                    if (offline.initialDownload) Text(initialOfflineProgressText(offline))
+                    else if (offline.isRunning) Text(stringResource(R.string.updating_offline))
+                    else if (offline.available) Text(stringResource(R.string.notes_available_offline))
+                    else Text(stringResource(R.string.offline_not_downloaded))
+                    if (fromCache && networkAvailable) Text(stringResource(R.string.showing_cached_notes))
                     if (queued > 0) {
-                        Text(if (sync.isSyncing) AppLanguage.get(context, R.string.sending_count, queued) else AppLanguage.get(context, R.string.queued_count, queued))
-                        Text(AppLanguage.get(context, R.string.changes_saved_message))
+                        Text(if (sync.isSyncing) stringResource(R.string.sending_count, queued) else stringResource(R.string.queued_count, queued))
+                        Text(stringResource(R.string.changes_saved_message))
                     }
-                    if (conflicts > 0) Text(AppLanguage.get(context, R.string.conflict_count_message, conflicts), color = colors.error)
+                    if (conflicts > 0) Text(stringResource(R.string.conflict_count_message, conflicts), color = colors.error)
                     errors.forEach { Text(it, color = colors.error) }
                 }
             },
             confirmButton = {
                 if (conflicts > 0 && onOpenConflict != null) {
-                    TextButton(onClick = { showDetails = false; onOpenConflict() }) { Text(AppLanguage.get(context, R.string.open_note)) }
+                    TextButton(onClick = { showDetails = false; onOpenConflict() }) { Text(stringResource(R.string.open_note)) }
                 } else if (conflicts == 0) {
-                    TextButton(onClick = { showDetails = false; onRefresh() }, enabled = !active && !isViewBusy) { Text(AppLanguage.get(context, R.string.refresh)) }
+                    TextButton(onClick = { showDetails = false; onRefresh() }, enabled = !active && !isViewBusy) { Text(stringResource(R.string.refresh)) }
                 }
             },
-            dismissButton = { TextButton(onClick = { showDetails = false }) { Text(AppLanguage.get(context, R.string.close)) } },
+            dismissButton = { TextButton(onClick = { showDetails = false }) { Text(stringResource(R.string.close)) } },
         )
     }
 }
@@ -149,16 +147,15 @@ internal fun PendingNoteStatusControl(
     onSync: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var showDetails by rememberSaveable { mutableStateOf(false) }
     val hasAlert = networkAvailable && sync.error != null
     val sending = networkAvailable && sync.isSyncing
     val description = when {
-        hasAlert -> AppLanguage.get(context, R.string.send_failed)
-        sending -> AppLanguage.get(context, R.string.sending_changes)
-        !networkAvailable -> AppLanguage.get(context, R.string.unsent_no_internet)
-        else -> AppLanguage.get(context, R.string.changes_saved)
+        hasAlert -> stringResource(R.string.send_failed)
+        sending -> stringResource(R.string.sending_changes)
+        !networkAvailable -> stringResource(R.string.unsent_no_internet)
+        else -> stringResource(R.string.changes_saved)
     }
     IconButton(onClick = { showDetails = true },
         modifier = modifier.testTag("pending-note-status").semantics { contentDescription = description }) {
@@ -170,24 +167,24 @@ internal fun PendingNoteStatusControl(
     if (showDetails) {
         AlertDialog(onDismissRequest = { showDetails = false },
             modifier = Modifier.testTag("pending-note-status-dialog"),
-            title = { Text(AppLanguage.get(context, R.string.note_changes)) },
+            title = { Text(stringResource(R.string.note_changes)) },
             text = {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(AppLanguage.get(context, R.string.changes_saved_message))
+                    Text(stringResource(R.string.changes_saved_message))
                     when {
-                        !networkAvailable -> Text(AppLanguage.get(context, R.string.waiting_internet))
-                        sending -> Text(AppLanguage.get(context, R.string.sending_changes_progress))
-                        sync.error == null -> Text(AppLanguage.get(context, R.string.changes_send_automatically))
+                        !networkAvailable -> Text(stringResource(R.string.waiting_internet))
+                        sending -> Text(stringResource(R.string.sending_changes_progress))
+                        sync.error == null -> Text(stringResource(R.string.changes_send_automatically))
                     }
                     sync.error?.let { Text(it, color = if (hasAlert) colors.error else colors.onSurfaceVariant) }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showDetails = false; onSync() },
-                    enabled = networkAvailable && !sync.isSyncing) { Text(AppLanguage.get(context, R.string.send)) }
+                    enabled = networkAvailable && !sync.isSyncing) { Text(stringResource(R.string.send)) }
             },
-            dismissButton = { TextButton(onClick = { showDetails = false }) { Text(AppLanguage.get(context, R.string.close)) } },
+            dismissButton = { TextButton(onClick = { showDetails = false }) { Text(stringResource(R.string.close)) } },
         )
     }
 }
@@ -195,13 +192,13 @@ internal fun PendingNoteStatusControl(
 /** Only the first offline copy takes a temporary line in the library. */
 @Composable
 internal fun InitialOfflineProgress(offline: OfflineState, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
     if (offline.initialDownload) {
-        Text(initialOfflineProgressText(context, offline), modifier.testTag("offline-progress"),
+        Text(initialOfflineProgressText(offline), modifier.testTag("offline-progress"),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-private fun initialOfflineProgressText(context: Context, offline: OfflineState): String =
-    if (offline.completed == offline.total) AppLanguage.get(context, R.string.downloading_attachments)
-    else AppLanguage.get(context, R.string.offline_progress, offline.completed, offline.total)
+@Composable
+private fun initialOfflineProgressText(offline: OfflineState): String =
+    if (offline.completed == offline.total) stringResource(R.string.downloading_attachments)
+    else stringResource(R.string.offline_progress, offline.completed, offline.total)

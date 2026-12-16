@@ -4,6 +4,8 @@ import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.R
 import android.content.Context
 import android.util.AtomicFile
+import androidx.core.util.tryWrite
+import androidx.core.util.writeBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -16,7 +18,6 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 import java.util.Locale
-import java.security.MessageDigest
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -138,9 +139,7 @@ class NoteResources(
             if (data.isFile && data.length() == sourceFile.length() && mimeFile.isFile && versionFile.isFile &&
                 mimeFile.readText() == attachment.mime && versionFile.readText() == version) return@withLock
             require(sourceFile.canonicalFile != data.canonicalFile)
-            val atomic = AtomicFile(data)
-            val output = atomic.startWrite()
-            try {
+            AtomicFile(data).tryWrite { output ->
                 sourceFile.inputStream().use { input ->
                     val chunk = ByteArray(8192)
                     while (true) {
@@ -151,10 +150,6 @@ class NoteResources(
                     }
                 }
                 currentCoroutineContext().ensureActive()
-                atomic.finishWrite(output)
-            } catch (error: Throwable) {
-                atomic.failWrite(output)
-                throw error
             }
             write(mimeFile, attachment.mime.toByteArray(Charsets.UTF_8))
             write(versionFile, version.toByteArray(Charsets.UTF_8))
@@ -219,9 +214,7 @@ class NoteResources(
         val export = File(directory, "view_$key$suffix")
         val coroutine = currentCoroutineContext()
         synchronized(locks.getOrPut(key) { Any() }) {
-            val atomic = AtomicFile(export)
-            val output = atomic.startWrite()
-            try {
+            AtomicFile(export).tryWrite { output ->
                 content.file.inputStream().use { input ->
                     val chunk = ByteArray(8192)
                     while (true) {
@@ -232,10 +225,6 @@ class NoteResources(
                     }
                 }
                 coroutine.ensureActive()
-                atomic.finishWrite(output)
-            } catch (error: Throwable) {
-                atomic.failWrite(output)
-                throw error
             }
         }
         return CachedAttachment(export, mime, title.ifBlank { AppLanguage.get(context, R.string.msg_attachment_name) + suffix })
@@ -286,7 +275,7 @@ class NoteResources(
             URI(serverUrl.trimEnd('/') + "/").resolve(input)
         }
         if (url.scheme != "https" || url.host.isNullOrBlank() || url.userInfo != null || url.path.split('/').any { it == ".." }) return null
-        val key = "public_" + MessageDigest.getInstance("SHA-256").digest(url.toASCIIString().toByteArray()).joinToString("") { "%02x".format(it) }
+        val key = "public_" + sha256Hex(url.toASCIIString())
         return synchronized(locks.getOrPut(key) { Any() }) {
             val file = File(directory, "$key.data")
             val mimeFile = File(directory, "$key.mime")
@@ -305,14 +294,6 @@ class NoteResources(
     }
 
     private fun write(file: File, bytes: ByteArray) {
-        val atomic = AtomicFile(file)
-        val output = atomic.startWrite()
-        try {
-            output.write(bytes)
-            atomic.finishWrite(output)
-        } catch (error: Exception) {
-            atomic.failWrite(output)
-            throw error
-        }
+        AtomicFile(file).writeBytes(bytes)
     }
 }

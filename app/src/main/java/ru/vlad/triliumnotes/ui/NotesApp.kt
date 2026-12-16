@@ -2,6 +2,7 @@
 
 package ru.vlad.triliumnotes.ui
 
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.R
@@ -25,6 +26,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -225,9 +229,9 @@ fun NotesApp(model: NotesViewModel, onConnectionSettings: () -> Unit = {},
             Dialog(onDismissRequest = { attachmentUrl = null },
                 properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
                 Scaffold(topBar = {
-                    TopAppBar(title = { Text(AppLanguage.get(context, R.string.attachment), style = MaterialTheme.typography.titleMedium) },
+                    TopAppBar(title = { Text(stringResource(R.string.attachment), style = MaterialTheme.typography.titleMedium) },
                         navigationIcon = { IconButton(onClick = { attachmentUrl = null }) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, AppLanguage.get(context, R.string.back_to_note))
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back_to_note))
                         } })
                 }) { padding ->
                     AttachmentViewer(note, { model.loadLinkedAttachment(url) }, Modifier.fillMaxSize().padding(padding))
@@ -239,11 +243,11 @@ fun NotesApp(model: NotesViewModel, onConnectionSettings: () -> Unit = {},
         val origins = if (request.action == LibraryAction.MOVE && request.sourceParentId == null && request.notes.size == 1)
             model.sourceParents(request.notes.single()) else emptyList()
         if (origins.size > 1) {
-            DestinationDialog(AppLanguage.get(context, R.string.library_origin), origins.map { NoteDestination(it, "") },
+            DestinationDialog(stringResource(R.string.library_origin), origins.map { NoteDestination(it, "") },
                 onPick = { pendingAction = request.copy(sourceParentId = it.id) }, onDismiss = { pendingAction = null })
         } else {
             val excluded = request.notes.map { it.id }.toSet()
-            DestinationDialog(AppLanguage.get(context, R.string.library_destination), model.destinations().filterNot { it.note.id in excluded },
+            DestinationDialog(stringResource(R.string.library_destination), model.destinations().filterNot { it.note.id in excluded },
                 onPick = { target ->
                     pendingAction = null
                     model.organize(request.action, request.notes, target.id, request.sourceParentId ?: origins.singleOrNull()?.id)
@@ -277,7 +281,7 @@ fun NotesApp(model: NotesViewModel, onConnectionSettings: () -> Unit = {},
     }
     linkError?.let { message ->
         AlertDialog(onDismissRequest = { linkError = null }, text = { Text(message) },
-            confirmButton = { TextButton(onClick = { linkError = null }) { Text(AppLanguage.get(context, R.string.close)) } })
+            confirmButton = { TextButton(onClick = { linkError = null }) { Text(stringResource(R.string.close)) } })
     }
 }
 
@@ -376,7 +380,7 @@ internal fun LibraryScreen(
                             if (selectionMode) { selectionMode = false; selectedIds = emptyList() }
                             else if (collection) onSection(LibrarySection.NOTES) else onBack()
                         }) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, AppLanguage.get(context, R.string.back))
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back))
                         }
                         Spacer(Modifier.width(4.dp))
                     }
@@ -388,8 +392,8 @@ internal fun LibraryScreen(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(3.dp))
                         }
-                        Text(if (selectionMode) AppLanguage.get(context, R.string.library_selected, selected.size)
-                            else if (collection) AppLanguage.get(context, if (state.librarySection == LibrarySection.FAVORITES) R.string.library_favorites else R.string.library_recent)
+                        Text(if (selectionMode) stringResource(R.string.library_selected, selected.size)
+                            else if (collection) stringResource(if (state.librarySection == LibrarySection.FAVORITES) R.string.library_favorites else R.string.library_recent)
                             else folderDisplayTitle(context, folder), style = MaterialTheme.typography.titleLarge,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
@@ -397,43 +401,43 @@ internal fun LibraryScreen(
                         IconButton(onClick = { dismissKeyboard(); onConnectionSettings() },
                             enabled = !busy && !state.localWritePending && state.deletingNoteId == null,
                             modifier = Modifier.testTag("connection-settings")) {
-                            Icon(Icons.Outlined.Settings, AppLanguage.get(context, R.string.connection_settings))
+                            Icon(Icons.Outlined.Settings, stringResource(R.string.connection_settings))
                         }
                     }
                     Box {
                         IconButton(onClick = { actionsExpanded = true }, enabled = !busy,
                             modifier = Modifier.testTag("library-actions")) {
-                            Icon(Icons.Outlined.MoreVert, AppLanguage.get(context, R.string.library_actions))
+                            Icon(Icons.Outlined.MoreVert, stringResource(R.string.library_actions))
                         }
                         DropdownMenu(expanded = actionsExpanded, onDismissRequest = { actionsExpanded = false }) {
                             if (selectionMode) {
-                                DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.library_select_all)) },
+                                DropdownMenuItem(text = { Text(stringResource(R.string.library_select_all)) },
                                     onClick = { selectedIds = visibleNotes.filter { it.canDelete }.map { it.id }; actionsExpanded = false })
                                 for ((action, label) in listOf(LibraryAction.MOVE to R.string.library_move, LibraryAction.COPY to R.string.library_copy, LibraryAction.CLONE to R.string.library_clone)) {
-                                    DropdownMenuItem(text = { Text(AppLanguage.get(context, label)) }, enabled = selected.isNotEmpty(),
+                                    DropdownMenuItem(text = { Text(stringResource(label)) }, enabled = selected.isNotEmpty(),
                                         onClick = { actionsExpanded = false; organize(action, selected) })
                                 }
-                                DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.delete)) }, enabled = selected.isNotEmpty(),
+                                DropdownMenuItem(text = { Text(stringResource(R.string.delete)) }, enabled = selected.isNotEmpty(),
                                     colors = MenuDefaults.itemColors(textColor = colors.error),
                                     onClick = { actionsExpanded = false; bulkDelete = true })
                             } else {
-                                if (!searching && !collection && onTrashMany != null && visibleNotes.any { it.canDelete }) DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.library_select)) },
+                                if (!searching && !collection && onTrashMany != null && visibleNotes.any { it.canDelete }) DropdownMenuItem(text = { Text(stringResource(R.string.library_select)) },
                                     onClick = { dismissKeyboard(); selectionMode = true; actionsExpanded = false })
-                                if (!searching && !collection) DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.library_sort)) },
+                                if (!searching && !collection) DropdownMenuItem(text = { Text(stringResource(R.string.library_sort)) },
                                     onClick = { actionsExpanded = false; sortExpanded = true })
-                                if (onTrash != null) DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.library_trash)) },
+                                if (onTrash != null) DropdownMenuItem(text = { Text(stringResource(R.string.library_trash)) },
                                     onClick = { actionsExpanded = false; onTrash() })
-                                if (captureCount > 0) DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.library_receiving) + " ($captureCount)") },
+                                if (captureCount > 0) DropdownMenuItem(text = { Text(stringResource(R.string.library_receiving) + " ($captureCount)") },
                                     onClick = { actionsExpanded = false; onCaptures() })
                             }
                         }
                         DropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
                             for ((sort, label) in listOf(NoteSort.MANUAL to R.string.library_sort_manual, NoteSort.TITLE to R.string.library_sort_title, NoteSort.MODIFIED to R.string.library_sort_modified)) {
-                                DropdownMenuItem(text = { Text(AppLanguage.get(context, label)) },
+                                DropdownMenuItem(text = { Text(stringResource(label)) },
                                     leadingIcon = if (order == sort) ({ Icon(Icons.Outlined.Check, null) }) else null,
                                     onClick = { sortExpanded = false; onSort(sort) })
                             }
-                            if (onReorder != null && listed.size > 1) DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.library_reorder)) },
+                            if (onReorder != null && listed.size > 1) DropdownMenuItem(text = { Text(stringResource(R.string.library_reorder)) },
                                 onClick = { sortExpanded = false; showReorder = true })
                         }
                     }
@@ -457,15 +461,15 @@ internal fun LibraryScreen(
                     containerColor = if (busy) colors.surfaceVariant else colors.primaryContainer,
                     contentColor = if (busy) colors.onSurfaceVariant else colors.onPrimaryContainer,
                     shape = RoundedCornerShape(18.dp)) {
-                    Icon(Icons.Outlined.Add, contentDescription = AppLanguage.get(context, R.string.create_note_or_folder))
+                    Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.create_note_or_folder))
                 }
                 DropdownMenu(expanded = createMenuExpanded && !busy,
                     onDismissRequest = { createMenuExpanded = false }) {
-                    DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.new_note)) },
-                        leadingIcon = { Icon(Icons.Outlined.NoteAdd, null) },
+                    DropdownMenuItem(text = { Text(stringResource(R.string.new_note)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.NoteAdd, null) },
                         modifier = Modifier.testTag("new-note-menu"),
                         onClick = { createMenuExpanded = false; onCreate() })
-                    DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.new_folder)) },
+                    DropdownMenuItem(text = { Text(stringResource(R.string.new_folder)) },
                         leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) },
                         modifier = Modifier.testTag("new-folder-menu"),
                         onClick = {
@@ -484,7 +488,7 @@ internal fun LibraryScreen(
                     FlowRow(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for ((section, label) in listOf(LibrarySection.NOTES to R.string.notes, LibrarySection.FAVORITES to R.string.library_favorites, LibrarySection.RECENT to R.string.library_recent)) {
                             FilterChip(selected = state.librarySection == section, onClick = { onSection(section) },
-                                label = { Text(AppLanguage.get(context, label), maxLines = 1) }, modifier = Modifier.testTag("section-${section.name}"))
+                                label = { Text(stringResource(label), maxLines = 1) }, modifier = Modifier.testTag("section-${section.name}"))
                         }
                     }
                 }
@@ -498,10 +502,10 @@ internal fun LibraryScreen(
             if (!selectionMode) item(key = "search") {
                 TextField(value = state.query, onValueChange = onSearch,
                     modifier = Modifier.fillMaxWidth().testTag("note-search"), singleLine = true,
-                    placeholder = { Text(AppLanguage.get(context, R.string.search_all_notes), style = MaterialTheme.typography.bodyMedium) },
+                    placeholder = { Text(stringResource(R.string.search_all_notes), style = MaterialTheme.typography.bodyMedium) },
                     leadingIcon = { Icon(Icons.Outlined.Search, null, modifier = Modifier.size(21.dp)) },
                     trailingIcon = if (state.query.isNotEmpty()) ({
-                        IconButton(onClick = ::clearSearch) { Icon(Icons.Outlined.Close, AppLanguage.get(context, R.string.clear_search)) }
+                        IconButton(onClick = ::clearSearch) { Icon(Icons.Outlined.Close, stringResource(R.string.clear_search)) }
                     }) else null,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { dismissKeyboard() }),
@@ -521,7 +525,7 @@ internal fun LibraryScreen(
                 item(key = "list-heading") {
                     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("library-section-heading"),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (searching) AppLanguage.get(context, R.string.search_results) else AppLanguage.get(context, R.string.child_notes),
+                        Text(if (searching) stringResource(R.string.search_results) else stringResource(R.string.child_notes),
                             style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
                             modifier = Modifier.weight(1f))
                         val count = visibleNotes.size
@@ -536,14 +540,14 @@ internal fun LibraryScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator(Modifier.size(25.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.height(14.dp))
-                            Text(if (state.searching) AppLanguage.get(context, R.string.searching_notes) else AppLanguage.get(context, R.string.loading),
+                            Text(if (state.searching) stringResource(R.string.searching_notes) else stringResource(R.string.loading),
                                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                         }
                     }
                 }
             } else if (searching && state.error != null && state.results.isEmpty()) {
                 item(key = "reset-failed-search") {
-                    TextButton(onClick = ::clearSearch) { Text(AppLanguage.get(context, R.string.reset_search)) }
+                    TextButton(onClick = ::clearSearch) { Text(stringResource(R.string.reset_search)) }
                 }
             } else if (visibleNotes.isEmpty()) {
                 item(key = "empty") {
@@ -551,10 +555,10 @@ internal fun LibraryScreen(
                         Icon(if (state.error != null) Icons.Outlined.CloudOff else if (searching) Icons.Outlined.SearchOff else Icons.Outlined.Description, null,
                             Modifier.size(32.dp), tint = colors.onSurfaceVariant)
                         Spacer(Modifier.height(14.dp))
-                        Text(if (state.error != null) AppLanguage.get(context, R.string.no_notes_to_show) else if (searching) AppLanguage.get(context, R.string.nothing_found) else if (collection) AppLanguage.get(context, if (state.librarySection == LibrarySection.FAVORITES) R.string.library_empty_favorites else R.string.library_empty_recent) else if (inFolder) AppLanguage.get(context, R.string.no_child_notes) else AppLanguage.get(context, R.string.no_notes_yet),
+                        Text(if (state.error != null) stringResource(R.string.no_notes_to_show) else if (searching) stringResource(R.string.nothing_found) else if (collection) stringResource(if (state.librarySection == LibrarySection.FAVORITES) R.string.library_empty_favorites else R.string.library_empty_recent) else if (inFolder) stringResource(R.string.no_child_notes) else stringResource(R.string.no_notes_yet),
                             color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                        if (searching) TextButton(onClick = ::clearSearch) { Text(AppLanguage.get(context, R.string.reset_search)) }
-                        else if (state.error == null && !collection) TextButton(onClick = onCreate) { Text(AppLanguage.get(context, R.string.create_note)) }
+                        if (searching) TextButton(onClick = ::clearSearch) { Text(stringResource(R.string.reset_search)) }
+                        else if (state.error == null && !collection) TextButton(onClick = onCreate) { Text(stringResource(R.string.create_note)) }
                     }
                 }
             } else if (searching || collection) {
@@ -589,23 +593,23 @@ internal fun LibraryScreen(
     if (showReorder) ReorderDialog(state.items, onSave = { showReorder = false; onReorder?.invoke(it) },
         onDismiss = { showReorder = false }, pinned = preferences.pinned)
     if (bulkDelete) AlertDialog(onDismissRequest = { bulkDelete = false },
-        title = { Text(AppLanguage.get(context, R.string.library_trash_title)) },
-        text = { Text(AppLanguage.get(context, R.string.library_bulk_trash_message, selected.size)) },
+        title = { Text(stringResource(R.string.library_trash_title)) },
+        text = { Text(stringResource(R.string.library_bulk_trash_message, selected.size)) },
         confirmButton = { TextButton(enabled = selected.isNotEmpty() && !busy, modifier = Modifier.testTag("confirm-delete-selected"),
             colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
             onClick = { bulkDelete = false; onTrashMany?.invoke(selected); selectionMode = false; selectedIds = emptyList() }) {
-            Text(AppLanguage.get(context, R.string.delete))
+            Text(stringResource(R.string.delete))
         } },
-        dismissButton = { TextButton(onClick = { bulkDelete = false }) { Text(AppLanguage.get(context, R.string.cancel)) } })
+        dismissButton = { TextButton(onClick = { bulkDelete = false }) { Text(stringResource(R.string.cancel)) } })
     if (showFolderDialog) {
         val titleFocus = remember { FocusRequester() }
         LaunchedEffect(Unit) { titleFocus.requestFocus() }
         AlertDialog(onDismissRequest = { showFolderDialog = false },
             modifier = Modifier.testTag("new-folder-dialog"),
-            title = { Text(AppLanguage.get(context, R.string.new_folder)) },
+            title = { Text(stringResource(R.string.new_folder)) },
             text = {
                 OutlinedTextField(value = folderTitle, onValueChange = { folderTitle = it },
-                    label = { Text(AppLanguage.get(context, R.string.folder_name)) }, singleLine = true,
+                    label = { Text(stringResource(R.string.folder_name)) }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(titleFocus).testTag("new-folder-title"),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
@@ -622,9 +626,9 @@ internal fun LibraryScreen(
                         showFolderDialog = false
                         dismissKeyboard()
                         onCreateFolder?.invoke(folderTitle.trim())
-                    }) { Text(AppLanguage.get(context, R.string.create)) }
+                    }) { Text(stringResource(R.string.create)) }
             },
-            dismissButton = { TextButton(onClick = { showFolderDialog = false }) { Text(AppLanguage.get(context, R.string.cancel)) } })
+            dismissButton = { TextButton(onClick = { showFolderDialog = false }) { Text(stringResource(R.string.cancel)) } })
     }
     deleteTarget?.let { note ->
         DeleteNoteDialog(note, onDismiss = { deleteTarget = null }, onConfirm = {
@@ -636,18 +640,17 @@ internal fun LibraryScreen(
 
 @Composable
 internal fun FolderContentRow(note: NoteMeta?, enabled: Boolean = true, onOpen: () -> Unit) {
-    val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().testTag("folder-content").clip(RoundedCornerShape(12.dp))
-        .clickable(enabled = enabled, onClickLabel = AppLanguage.get(context, R.string.open_note_content), onClick = onOpen)
+        .clickable(enabled = enabled, onClickLabel = stringResource(R.string.open_note_content), onClick = onOpen)
         .heightIn(min = 68.dp).padding(vertical = 13.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(39.dp).clip(RoundedCornerShape(11.dp)).background(colors.surfaceVariant),
             contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Article, null, Modifier.size(23.dp), tint = colors.onSurfaceVariant)
+            Icon(Icons.AutoMirrored.Outlined.Article, null, Modifier.size(23.dp), tint = colors.onSurfaceVariant)
         }
         Spacer(Modifier.width(13.dp))
-        Text(if (note?.type == "text") AppLanguage.get(context, R.string.note_text) else AppLanguage.get(context, R.string.note_content),
+        Text(if (note?.type == "text") stringResource(R.string.note_text) else stringResource(R.string.note_content),
             modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.width(8.dp))
         Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
@@ -687,7 +690,7 @@ internal fun NoteRow(note: NoteMeta, prefix: String, onOpen: () -> Unit, onFolde
     val colors = MaterialTheme.colorScheme
     val folder = note.isFolder
     Row(Modifier.fillMaxWidth().testTag("note-row-${note.id}").clip(RoundedCornerShape(12.dp))
-        .combinedClickable(onClickLabel = if (folder) AppLanguage.get(context, R.string.open_child_notes) else AppLanguage.get(context, R.string.open_note),
+        .combinedClickable(onClickLabel = if (folder) stringResource(R.string.open_child_notes) else stringResource(R.string.open_note),
             onLongClick = if (deleteEnabled && note.canDelete) onLongSelect else null,
             onClick = { if (selected != null) onSelect?.invoke() else if (folder) onFolder() else onOpen() })
         .heightIn(min = 68.dp).padding(vertical = 13.dp, horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -712,18 +715,18 @@ internal fun NoteRow(note: NoteMeta, prefix: String, onOpen: () -> Unit, onFolde
                     style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (pinned) {
                     Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Outlined.PushPin, AppLanguage.get(context, R.string.library_pinned),
+                    Icon(Icons.Outlined.PushPin, stringResource(R.string.library_pinned),
                         Modifier.size(16.dp).testTag("note-pinned-${note.id}"), tint = colors.primary)
                 }
                 if (favorite) {
                     Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Outlined.Star, AppLanguage.get(context, R.string.library_favorite),
+                    Icon(Icons.Outlined.Star, stringResource(R.string.library_favorite),
                         Modifier.size(16.dp).testTag("note-favorited-${note.id}"), tint = colors.onSurfaceVariant)
                 }
             }
             if (folder || note.type != "text" || note.isProtected) {
                 Spacer(Modifier.height(3.dp))
-                Text(if (folder) AppLanguage.get(context, if (note.isProtected) R.string.child_count_protected else R.string.child_count, note.childBranchIds.size) else noteKind(context, note),
+                Text(if (folder) stringResource(if (note.isProtected) R.string.child_count_protected else R.string.child_count, note.childBranchIds.size) else noteKind(context, note),
                     style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
         }
@@ -856,11 +859,11 @@ internal fun EditorScreen(
                         style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("diagram-title"))
                     val status = when {
-                        localSaveFailed -> AppLanguage.get(context, R.string.not_saved)
-                        flushing || state.localWritePending -> AppLanguage.get(context, R.string.saving)
-                        conflict -> AppLanguage.get(context, R.string.another_version)
-                        document.note.isProtected -> AppLanguage.get(context, R.string.kind_protected)
-                        readOnly && htmlNote -> AppLanguage.get(context, R.string.read_only)
+                        localSaveFailed -> stringResource(R.string.not_saved)
+                        flushing || state.localWritePending -> stringResource(R.string.saving)
+                        conflict -> stringResource(R.string.another_version)
+                        document.note.isProtected -> stringResource(R.string.kind_protected)
+                        readOnly && htmlNote -> stringResource(R.string.read_only)
                         readOnly && !attachment && !diagram -> noteKind(context, document.note)
                         else -> ""
                     }
@@ -871,13 +874,13 @@ internal fun EditorScreen(
             }, navigationIcon = {
                 IconButton(onClick = { if (searchVisible) closeSearch() else if (editing) finishEditing() else onBack() },
                     enabled = !state.operationBusy && !flushing && (editing || !state.localWritePending)) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, if (editing) AppLanguage.get(context, R.string.finish_editing) else AppLanguage.get(context, R.string.back_to_notes))
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, if (editing) stringResource(R.string.finish_editing) else stringResource(R.string.back_to_notes))
                 }
             }, actions = {
                 if (editing && localSaveFailed) {
                     TextButton(onClick = ::retrySaving, enabled = !flushing && !state.operationBusy,
                         modifier = Modifier.semantics { contentDescription = AppLanguage.get(context, R.string.retry_save) }) {
-                        Text(AppLanguage.get(context, R.string.retry))
+                        Text(stringResource(R.string.retry))
                     }
                 }
                 if (document.pending && !flushing && !state.operationBusy && !state.localWritePending && !conflict) {
@@ -910,13 +913,13 @@ internal fun EditorScreen(
                 }
                 if (!readOnly) {
                     if (editing) TextButton(onClick = { finishEditing() }, enabled = !flushing && !state.operationBusy) {
-                        Text(AppLanguage.get(context, R.string.done))
+                        Text(stringResource(R.string.done))
                     } else IconButton(onClick = {
                         closeSearch()
                         editing = true
                         latestEditingChanged.value(true)
                     }, enabled = !flushing && !state.operationBusy) {
-                        Icon(Icons.Outlined.Edit, AppLanguage.get(context, R.string.edit_note))
+                        Icon(Icons.Outlined.Edit, stringResource(R.string.edit_note))
                     }
                 }
                 NoteActionsMenu(document.note,
@@ -941,7 +944,7 @@ internal fun EditorScreen(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (searchVisible) NoteSearchBar(searchState, onClose = ::closeSearch)
-            if (state.uploadStaging) Text(AppLanguage.get(context, R.string.msg_upload_staging),
+            if (state.uploadStaging) Text(stringResource(R.string.msg_upload_staging),
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
             if (uploadState.pendingCount > 0 || uploadState.error != null) {
@@ -949,13 +952,13 @@ internal fun EditorScreen(
             }
             if (conflict) {
                 MessageCard(if (document.remoteMissing)
-                    AppLanguage.get(context, R.string.conflict_remote_missing)
-                    else AppLanguage.get(context, R.string.conflict_remote_changed),
-                    AppLanguage.get(context, R.string.save_copy),
+                    stringResource(R.string.conflict_remote_missing)
+                    else stringResource(R.string.conflict_remote_changed),
+                    stringResource(R.string.save_copy),
                     if (state.operationBusy || flushing) null else ({ finishEditing(onKeepConflictAsCopy) }), Modifier.padding(horizontal = 20.dp))
             }
             state.error?.takeUnless { editing && localSaveFailed }?.let {
-                MessageCard(it, action = AppLanguage.get(context, R.string.retry_save),
+                MessageCard(it, action = stringResource(R.string.retry_save),
                     onRetry = if (state.localWritePending) ::retrySaving else null,
                     modifier = Modifier.padding(horizontal = 20.dp))
             }
@@ -989,7 +992,7 @@ internal fun EditorScreen(
                     )
                 } else {
                     if (document.note.type == "mermaid") {
-                        Text(AppLanguage.get(context, R.string.diagram_source), Modifier.padding(horizontal = 22.dp, vertical = 6.dp),
+                        Text(stringResource(R.string.diagram_source), Modifier.padding(horizontal = 22.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                     }
                     SourceNoteEditor(
@@ -1043,27 +1046,27 @@ private fun NoteActionsMenu(
             Icon(Icons.Outlined.MoreVert, AppLanguage.get(context, R.string.note_actions, note.title.ifBlank { AppLanguage.get(context, R.string.untitled) }))
         }
         DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-            if (onSearch != null) DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.note_search)) },
+            if (onSearch != null) DropdownMenuItem(text = { Text(stringResource(R.string.note_search)) },
                 leadingIcon = { Icon(Icons.Outlined.Search, null) }, modifier = Modifier.testTag("note-find"),
                 onClick = { expanded = false; onSearch() })
-            if (onHistory != null) DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.history_title)) },
+            if (onHistory != null) DropdownMenuItem(text = { Text(stringResource(R.string.history_title)) },
                 leadingIcon = { Icon(Icons.Outlined.History, null) }, modifier = Modifier.testTag("note-history"),
                 onClick = { expanded = false; onHistory() })
-            if (onPin != null) DropdownMenuItem(text = { Text(AppLanguage.get(context, if (pinned) R.string.library_unpin else R.string.library_pin)) },
+            if (onPin != null) DropdownMenuItem(text = { Text(stringResource(if (pinned) R.string.library_unpin else R.string.library_pin)) },
                 modifier = Modifier.testTag("note-pin"), onClick = { expanded = false; onPin() })
-            if (onFavorite != null) DropdownMenuItem(text = { Text(AppLanguage.get(context, if (favorite) R.string.library_favorite_remove else R.string.library_favorite_add)) },
+            if (onFavorite != null) DropdownMenuItem(text = { Text(stringResource(if (favorite) R.string.library_favorite_remove else R.string.library_favorite_add)) },
                 modifier = Modifier.testTag("note-favorite"), onClick = { expanded = false; onFavorite() })
-            if (onInsertLink != null) DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.editor_insert_note_link)) },
+            if (onInsertLink != null) DropdownMenuItem(text = { Text(stringResource(R.string.editor_insert_note_link)) },
                 leadingIcon = { Icon(Icons.Outlined.Link, null) }, modifier = Modifier.testTag("note-insert-link"), onClick = { expanded = false; onInsertLink() })
-            if (onBacklinks != null) DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.editor_backlinks)) },
+            if (onBacklinks != null) DropdownMenuItem(text = { Text(stringResource(R.string.editor_backlinks)) },
                 leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = { expanded = false; onBacklinks() })
-            if (onAttachments != null) DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.editor_attachments)) },
+            if (onAttachments != null) DropdownMenuItem(text = { Text(stringResource(R.string.editor_attachments)) },
                 leadingIcon = { Icon(Icons.Outlined.AttachFile, null) }, modifier = Modifier.testTag("note-attachments"), onClick = { expanded = false; onAttachments() })
             if (onOrganize != null && note.canDelete) for ((action, label) in listOf(LibraryAction.MOVE to R.string.library_move, LibraryAction.COPY to R.string.library_copy, LibraryAction.CLONE to R.string.library_clone)) {
-                DropdownMenuItem(text = { Text(AppLanguage.get(context, label)) }, enabled = deleteEnabled,
+                DropdownMenuItem(text = { Text(stringResource(label)) }, enabled = deleteEnabled,
                     onClick = { expanded = false; onOrganize(action) })
             }
-            if (hasDelete) DropdownMenuItem(text = { Text(AppLanguage.get(context, R.string.delete)) },
+            if (hasDelete) DropdownMenuItem(text = { Text(stringResource(R.string.delete)) },
                 colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error, leadingIconColor = MaterialTheme.colorScheme.error),
                 leadingIcon = { Icon(Icons.Outlined.Delete, null) }, enabled = deleteEnabled,
                 onClick = { expanded = false; onDelete?.invoke() })
@@ -1073,35 +1076,33 @@ private fun NoteActionsMenu(
 
 @Composable
 private fun AttachmentUploadStatus(state: AttachmentUploadState, onRetry: () -> Unit, enabled: Boolean = true) {
-    val context = LocalContext.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 5.dp).testTag("attachment-upload-status"),
         verticalAlignment = Alignment.CenterVertically) {
         if (state.isSyncing) {
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
         }
-        Text(state.error ?: AppLanguage.get(context, R.string.msg_upload_pending, state.pendingCount),
+        Text(state.error ?: stringResource(R.string.msg_upload_pending, state.pendingCount),
             style = MaterialTheme.typography.labelSmall,
             color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f))
         if (state.error != null) TextButton(onClick = onRetry, enabled = enabled && !state.isSyncing) {
-            Text(AppLanguage.get(context, R.string.retry))
+            Text(stringResource(R.string.retry))
         }
     }
 }
 
 @Composable
 private fun DeleteNoteDialog(note: NoteMeta, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    val context = LocalContext.current
     AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.testTag("delete-note-dialog"),
-        title = { Text(AppLanguage.get(context, R.string.library_trash_title)) },
-        text = { Text(note.title + "\n\n" + AppLanguage.get(context, R.string.library_trash_message)) },
+        title = { Text(stringResource(R.string.library_trash_title)) },
+        text = { Text(note.title + "\n\n" + stringResource(R.string.library_trash_message)) },
         confirmButton = {
             TextButton(onClick = onConfirm, modifier = Modifier.testTag("confirm-delete-note")) {
-                Text(AppLanguage.get(context, R.string.delete), color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(AppLanguage.get(context, R.string.cancel)) } })
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }
 
 /** Preserve special formats without presenting their internal data as a rendered document. */
@@ -1114,21 +1115,21 @@ private fun SpecialNoteContent(note: NoteMeta, source: String, onOpenLink: (Stri
         Text(note.title.ifBlank { AppLanguage.get(context, R.string.untitled) }, style = MaterialTheme.typography.headlineLarge)
         Spacer(Modifier.height(22.dp))
         Text(when {
-            note.isProtected -> AppLanguage.get(context, R.string.protected_note_help)
-            source.isBlank() -> AppLanguage.get(context, R.string.special_section_help)
-            else -> AppLanguage.get(context, R.string.special_note_help)
+            note.isProtected -> stringResource(R.string.protected_note_help)
+            source.isBlank() -> stringResource(R.string.special_section_help)
+            else -> stringResource(R.string.special_note_help)
         }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = {
             onOpenLink("${serverUrl.trimEnd('/')}/#root/${Uri.encode(note.id)}")
         }) {
-            Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(AppLanguage.get(context, R.string.open_in_trilium))
+            Text(stringResource(R.string.open_in_trilium))
         }
         if (!note.isProtected && source.isNotBlank()) {
             TextButton(onClick = { showSource = !showSource }, modifier = Modifier.testTag("toggle-special-source")) {
-                Text(if (showSource) AppLanguage.get(context, R.string.hide_source) else AppLanguage.get(context, R.string.show_source))
+                Text(if (showSource) stringResource(R.string.hide_source) else stringResource(R.string.show_source))
             }
             if (showSource) {
                 SelectionContainer {
@@ -1145,13 +1146,12 @@ private fun MessageCard(
     message: String, action: String? = null, onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     Surface(modifier.fillMaxWidth().padding(vertical = 9.dp), shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.padding(13.dp)) {
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (onRetry != null) TextButton(onClick = onRetry, contentPadding = PaddingValues(top = 6.dp, end = 9.dp)) {
-                Text(action ?: AppLanguage.get(context, R.string.retry), fontWeight = FontWeight.Medium)
+                Text(action ?: stringResource(R.string.retry), fontWeight = FontWeight.Medium)
             }
         }
     }

@@ -2,6 +2,7 @@ package ru.vlad.triliumnotes.data
 
 import android.os.SystemClock
 import android.util.AtomicFile
+import androidx.core.util.tryWrite
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -406,9 +407,7 @@ class TriliumApi(
             if (isKnownCrowdSecCaptchaPage(response.peekBody(65_536).string()))
                 throw UnexpectedHtmlResponseException(response.code)
             if (!response.isSuccessful) throw ApiException(response.code)
-            val atomic = AtomicFile(destination)
-            val output = atomic.startWrite()
-            try {
+            AtomicFile(destination).tryWrite { output ->
                 response.body?.byteStream()?.use { input ->
                     val chunk = ByteArray(8192)
                     while (true) {
@@ -421,10 +420,6 @@ class TriliumApi(
                 }
                 currentCoroutineContext().ensureActive()
                 checkActive()
-                atomic.finishWrite(output)
-            } catch (error: Throwable) {
-                atomic.failWrite(output)
-                throw error
             }
             BinaryFile(destination, response.header("Content-Type")?.substringBefore(';')?.trim()
                 ?: "application/octet-stream")

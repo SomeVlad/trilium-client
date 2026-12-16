@@ -1,7 +1,6 @@
 package ru.vlad.triliumnotes.diagrams
 
 import android.graphics.Bitmap
-import android.os.Build
 import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
@@ -72,8 +71,7 @@ class DiagramViewerTest {
                 screenshot("$mode-${if(night) "dark-en" else "light-ru"}.png")
             }
         } finally {
-            val edit = context.getSharedPreferences("app-language", 0).edit()
-            if (previousLanguage == null) edit.remove("language").commit() else edit.putString("language", previousLanguage).commit()
+            AppLanguage.select(context, previousLanguage)
         }
     }
     @Test fun malformedSceneDisplaysErrorAndDoesNotExposeNativeDataInterface() {
@@ -165,8 +163,7 @@ class DiagramViewerTest {
         compose.runOnIdle {
             fun find(view: View): WebView? = if (view is WebView) view else if (view is ViewGroup)
                 (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it)) } else null
-            val roots = if (Build.VERSION.SDK_INT >= 29) WindowInspector.getGlobalWindowViews()
-                else ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).map { it.window.decorView }
+            val roots = WindowInspector.getGlobalWindowViews()
             requireNotNull(roots.firstNotNullOfOrNull(::find)).evaluateJavascript(expression) { result = it; latch.countDown() }
         }
         assertTrue(latch.await(10, TimeUnit.SECONDS)); return result

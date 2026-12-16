@@ -20,6 +20,7 @@ import java.util.Locale
 @RunWith(RobolectricTestRunner::class)
 class AppLanguageTest {
     @Before fun clearPreference() {
+        AppLanguage.select(RuntimeEnvironment.getApplication(), null)
         RuntimeEnvironment.getApplication().getSharedPreferences("app-language", Context.MODE_PRIVATE)
             .edit().clear().commit()
     }
@@ -115,5 +116,26 @@ class AppLanguageTest {
         assertEquals("Notes", folderDisplayTitle(english, Folder("root", "")))
         assertEquals("Заметки", folderDisplayTitle(russian, Folder("root", "")))
         assertEquals("Мои заметки", folderDisplayTitle(english, Folder("user-folder", "Мои заметки")))
+    }
+
+    @Test fun previousChoiceMigratesOnceAndNeverReplacesAndroidSelection() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences("app-language", Context.MODE_PRIVATE)
+        prefs.edit().putString("language", "en").commit()
+        AppLanguage.migrate(app)
+        assertEquals("en", AppLanguage.preference(app))
+        assertFalse(prefs.contains("language"))
+        AppLanguage.select(app, "ru")
+        prefs.edit().putString("language", "en").commit()
+        AppLanguage.migrate(app)
+        assertEquals("ru", AppLanguage.preference(app))
+        AppLanguage.select(app, null)
+        AppLanguage.migrate(app)
+        assertEquals(null, AppLanguage.preference(app))
+    }
+
+    @Test fun matchingResourcesReuseTheExistingContext() {
+        val english = sourceContext("en-US")
+        org.junit.Assert.assertSame(english, AppLanguage.context(english))
     }
 }

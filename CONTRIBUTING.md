@@ -2,7 +2,7 @@
 
 Основная ветка — `master`. Для крупной правки сначала опишите желаемое поведение в issue; небольшие исправления присылайте отдельными pull request.
 
-Для сборки нужны JDK 17, Android SDK 36 и `ANDROID_HOME` либо `sdk.dir` в `local.properties`.
+Для сборки нужны JDK 21, Android SDK 36 и `ANDROID_HOME` либо `sdk.dir` в `local.properties`.
 
 ## Быстрые проверки Android
 

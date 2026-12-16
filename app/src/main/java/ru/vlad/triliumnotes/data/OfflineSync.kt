@@ -4,6 +4,7 @@ import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.R
 import android.content.Context
 import android.util.AtomicFile
+import androidx.core.util.writeBytes
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,14 +58,9 @@ class OfflineSync(
     catch (_: org.json.JSONException) { null }
 
     private fun saveCheckpoint(changeId: Long, notes: Set<String>, subtrees: Set<String>) {
-        val output = checkpoint.startWrite()
-        try {
-            output.write(JSONObject().put("changeId", changeId).put("notes", JSONArray(notes)).put("subtrees", JSONArray(subtrees)).toString().toByteArray())
-            checkpoint.finishWrite(output)
-        } catch (error: Throwable) {
-            checkpoint.failWrite(output)
-            throw error
-        }
+        val json = JSONObject().put("changeId", changeId)
+            .put("notes", JSONArray(notes)).put("subtrees", JSONArray(subtrees))
+        checkpoint.writeBytes(json.toString().toByteArray())
     }
     private fun missingPackages() = diagrams.needsFor(repository.cachedVisibleNotes()).filterNot { diagrams.isReady(it) }
     private fun copyAvailable() = repository.offlineCopyAvailable && missingPackages().isEmpty()

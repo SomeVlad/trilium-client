@@ -2,6 +2,7 @@ package ru.vlad.triliumnotes.data
 
 import android.content.Context
 import android.util.AtomicFile
+import androidx.core.util.writeBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,9 +64,7 @@ class LibraryPreferences(context: Context) {
             val json = JSONObject().put("favorites", JSONArray(next.favorites.toList()))
                 .put("recent", JSONArray(next.recent)).put("sorts", JSONObject(next.sorts.mapValues { it.value.name }))
                 .put("pinned", JSONArray(next.pinned.toList()))
-            val output = file.startWrite()
-            try { output.write(json.toString().toByteArray()); file.finishWrite(output) }
-            catch (error: Exception) { file.failWrite(output); throw error }
+            file.writeBytes(json.toString().toByteArray())
             mutable.value = next
         }
     }

@@ -1,6 +1,6 @@
 package ru.vlad.triliumnotes.capture
 
-import android.content.Context
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -25,7 +25,6 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.MainActivity
 import ru.vlad.triliumnotes.R
 import ru.vlad.triliumnotes.ui.NotesTheme
@@ -36,7 +35,6 @@ class CaptureShareActivity : ComponentActivity() {
     private lateinit var captureId: String
     private var failed by mutableStateOf(false)
     private var receiving = false
-    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.context(newBase))
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         captureId = savedInstanceState?.getString(STATE_ID)?.takeIf { CaptureInbox.validId(it) } ?: UUID.randomUUID().toString()
@@ -47,12 +45,12 @@ class CaptureShareActivity : ComponentActivity() {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         if (failed) {
-                            Text(AppLanguage.get(this@CaptureShareActivity, R.string.capture_receive_error), style = MaterialTheme.typography.bodyLarge)
-                            Button(onClick = ::receive) { Text(AppLanguage.get(this@CaptureShareActivity, R.string.capture_retry)) }
-                            Button(onClick = ::discardAndClose) { Text(AppLanguage.get(this@CaptureShareActivity, R.string.capture_close)) }
+                            Text(stringResource(R.string.capture_receive_error), style = MaterialTheme.typography.bodyLarge)
+                            Button(onClick = ::receive) { Text(stringResource(R.string.capture_retry)) }
+                            Button(onClick = ::discardAndClose) { Text(stringResource(R.string.capture_close)) }
                         } else {
                             CircularProgressIndicator()
-                            Text(AppLanguage.get(this@CaptureShareActivity, R.string.capture_receiving))
+                            Text(stringResource(R.string.capture_receiving))
                         }
                     }
                 }

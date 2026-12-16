@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
+import androidx.core.util.writeBytes
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -72,9 +73,7 @@ class SessionStore internal constructor(context: Context, private val cipher: Se
             val data = JSONObject().put("id", session.id).put("serverUrl", session.serverUrl)
                 .put("token", session.token).put("passwordLogin", session.passwordLogin)
             val encrypted = cipher.encrypt(data.toString().toByteArray(Charsets.UTF_8))
-            val output = file.startWrite()
-            try { output.write(encrypted); file.finishWrite(output) }
-            catch (error: Exception) { file.failWrite(output); throw error }
+            file.writeBytes(encrypted)
         } catch (error: Exception) { throw SessionStorageException(error) }
     }
 

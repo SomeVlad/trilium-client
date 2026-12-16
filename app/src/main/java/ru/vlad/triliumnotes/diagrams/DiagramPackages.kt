@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
@@ -111,7 +112,7 @@ class DiagramPackages internal constructor(
                         digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
                     }
-                    if (downloaded != spec.size || digest.digest().hex() != spec.sha256)
+                    if (downloaded != spec.size || HexFormat.of().formatHex(digest.digest()) != spec.sha256)
                         throw IOException("Diagram package checksum mismatch")
                     output.fd.sync()
                 }
@@ -209,5 +210,3 @@ internal data class DiagramPackageSpec(
             path.substringAfterLast('.') in setOf("js", "woff2", "txt") })
     }
 }
-
-private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }

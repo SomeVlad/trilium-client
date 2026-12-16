@@ -2,6 +2,7 @@ package ru.vlad.triliumnotes.data
 
 import android.content.Context
 import android.util.AtomicFile
+import androidx.core.util.writeBytes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -263,9 +264,7 @@ class AttachmentManager(private val context: Context, private val api: TriliumAp
             .put("title", item.title).put("position", item.position).put("blobId", item.blobId) })) }
         val json = JSONObject().put("catalog", cached).put("pending", operationsJson(pending.values))
             .put("retained", operationsJson(retained.values))
-        val output = file.startWrite()
-        try { output.write(json.toString().toByteArray(Charsets.UTF_8)); file.finishWrite(output) }
-        catch (error: Throwable) { file.failWrite(output); throw error }
+        file.writeBytes(json.toString().toByteArray(Charsets.UTF_8))
     }
 
     private fun parse(json: JSONObject): AttachmentMeta = AttachmentMeta(json.getString("id"), json.getString("owner"),

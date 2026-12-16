@@ -1,5 +1,6 @@
 package ru.vlad.triliumnotes.editor
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
@@ -27,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -36,7 +36,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ru.vlad.triliumnotes.AppLanguage
 import ru.vlad.triliumnotes.R
 
 /** Code retains its source; Markdown uses the visual editor with Markdown input and output. */
@@ -58,9 +57,8 @@ fun SourceNoteEditor(
     serverUrl: String = "",
     searchState: NoteSearchState? = null,
 ) {
-    val context = LocalContext.current
-    val titleDescription = AppLanguage.get(context, R.string.editor_note_title)
-    val sourceDescription = AppLanguage.get(context, R.string.editor_source_text)
+    val titleDescription = stringResource(R.string.editor_note_title)
+    val sourceDescription = stringResource(R.string.editor_source_text)
     key(noteKey) {
         var content by remember { mutableStateOf(initialContent) }
         var field by remember { mutableStateOf(TextFieldValue(initialContent)) }

@@ -136,7 +136,7 @@ android {
 
     defaultConfig {
         applicationId = "ru.vlad.triliumnotes"
-        minSdk = 28
+        minSdk = 36
         targetSdk = 36
         versionCode = 31
         versionName = "0.6.11"
@@ -191,6 +191,7 @@ kotlin {
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.04.01"))
+    implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
