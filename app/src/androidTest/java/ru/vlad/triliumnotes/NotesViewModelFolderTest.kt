@@ -1,10 +1,6 @@
 package ru.vlad.triliumnotes
 
-import android.content.Context
 import android.content.ContextWrapper
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.os.Looper
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -15,16 +11,12 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowNetworkCapabilities
 import ru.vlad.triliumnotes.data.NoteMeta
 import ru.vlad.triliumnotes.data.NotesServices
+import ru.vlad.triliumnotes.data.NotesServicesRule
 import ru.vlad.triliumnotes.data.TriliumApi
 import java.io.File
 import java.nio.file.Files
@@ -32,14 +24,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-@RunWith(RobolectricTestRunner::class)
 class NotesViewModelFolderTest {
+    @get:Rule val main = MainDispatcherRule()
     private val server = MockWebServer()
     private val models = ViewModelStore()
-    private val singleton = NotesServices::class.java.getDeclaredField("instance").apply { isAccessible = true }
+    @get:Rule val session = NotesServicesRule()
     private val folderJob = NotesViewModel::class.java.getDeclaredField("folderJob").apply { isAccessible = true }
-    private var previousServices: Any? = null
-    private var singletonReplaced = false
     private lateinit var directory: File
     private lateinit var model: NotesViewModel
     private lateinit var services: NotesServices
@@ -52,14 +42,7 @@ class NotesViewModelFolderTest {
     @Volatile private var releaseMetadata: CountDownLatch? = null
 
     @Before fun start() {
-        val application = RuntimeEnvironment.getApplication()
-        val manager = application.getSystemService(ConnectivityManager::class.java)
-        val activeNetwork = manager.activeNetwork
-        assertNotNull(activeNetwork)
-        val capabilities = ShadowNetworkCapabilities.newInstance()
-        shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        shadowOf(manager).setNetworkCapabilities(activeNetwork, capabilities)
-        assertTrue(application.hasValidatedInternet())
+        val application = testApplication
         directory = Files.createTempDirectory("notes-folder-test").toFile()
         val filesContext = object : ContextWrapper(application) {
             override fun getFilesDir(): File = directory
@@ -85,10 +68,8 @@ class NotesViewModelFolderTest {
         server.start()
         val url = server.url("/").toString()
         services = NotesServices(filesContext, TriliumApi(url, "test-token"), url)
-        previousServices = singleton.get(null)
-        singleton.set(null, services)
-        singletonReplaced = true
-        model = NotesViewModel(application)
+        session.install(services)
+        model = NotesViewModel(application, hasNetwork = { true })
         models.put("notes", model)
         await { !model.state.value.loading && model.state.value.items.size == 1 }
     }
@@ -97,9 +78,8 @@ class NotesViewModelFolderTest {
         releaseMetadata?.countDown()
         try {
             models.clear()
-            shadowOf(Looper.getMainLooper()).idle()
+            main.runCurrent()
         } finally {
-            if (singletonReplaced) singleton.set(null, previousServices)
             server.shutdown()
             if (::directory.isInitialized) directory.deleteRecursively()
         }
@@ -192,12 +172,7 @@ class NotesViewModelFolderTest {
             (folderJob.get(model) as? Job)?.isActive != true && !model.state.value.loading
     }
 
-    private fun await(condition: () -> Boolean) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        while (!condition() && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
-        assertTrue("ViewModel did not reach the expected state", condition())
+    private fun await(condition: () -> Boolean) = main.await(condition) {
+        "ViewModel did not reach the expected state"
     }
 }

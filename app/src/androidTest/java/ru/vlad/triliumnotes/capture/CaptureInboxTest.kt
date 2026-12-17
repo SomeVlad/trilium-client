@@ -2,6 +2,7 @@ package ru.vlad.triliumnotes.capture
 
 import android.content.ClipData
 import android.content.ContentProvider
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
@@ -16,16 +17,13 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.shadows.ShadowContentResolver
+import ru.vlad.triliumnotes.testApplication
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
 
-@RunWith(RobolectricTestRunner::class)
 class CaptureInboxTest {
+    private lateinit var resolver: ContentResolver
     private lateinit var directory: File
     private lateinit var context: Context
     private lateinit var source: File
@@ -34,8 +32,9 @@ class CaptureInboxTest {
     private val uri = Uri.parse("content://synthetic.capture.fixture/document/1")
     @Before fun setUp() {
         directory = Files.createTempDirectory("capture-inbox-test").toFile()
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        context = object : ContextWrapper(testApplication) {
             override fun getFilesDir(): File = directory
+            override fun getContentResolver(): ContentResolver = resolver
             override fun getApplicationContext(): Context = this
         }
         source = File(directory, "fixture.png").apply { writeBytes(byteArrayOf(0, 1, 13, 10, -1)) }
@@ -61,7 +60,7 @@ class CaptureInboxTest {
             grantUriPermissions = true
         })
         assertSame(context, provider.context)
-        ShadowContentResolver.registerProviderInternal(uri.authority, provider)
+        resolver = ContentResolver.wrap(provider)
     }
     @After fun tearDown() { directory.deleteRecursively() }
     private fun id() = UUID.randomUUID().toString()

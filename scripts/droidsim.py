@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run offline Android and Compose tests on an isolated Android CLI apksim instance."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import re
@@ -15,7 +16,23 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "ru.vlad.triliumnotes"
 SMOKE = ["ui.NoteRowTest", "ui.LibraryScreenTest"]
-SUITE = SMOKE + [
+STATE = [
+    "ConnectionLanguageTest",
+    "ConnectionTotpTest",
+    "NotesViewModelCacheOpenTest",
+    "NotesViewModelFeaturesTest",
+    "NotesViewModelFolderTest",
+    "NotesViewModelHistoryTest",
+    "NotesViewModelNewNoteTest",
+    "NotesViewModelRefreshTest",
+    "capture.CaptureInboxTest",
+    "data.NotesRepositoryTest",
+    "data.NotesSyncSchedulerTest",
+    "data.NotesSyncWorkerTest",
+    "data.TreeOperationsRepositoryTest",
+    "data.NoteHistoryTest",
+]
+OFFLINE = SMOKE + [
     "AppLanguageTest",
     "capture.QuickNoteRequestTest",
     "data.AttachmentManagerTest",
@@ -28,12 +45,10 @@ SUITE = SMOKE + [
     "data.HiddenNotesRepositoryTest",
     "data.LibraryPreferencesTest",
     "data.LoadFailureMessageTest",
-    "data.NoteHistoryTest",
     "data.NoteResourcesTest",
     "data.OfflineSyncTest",
     "data.PublicationRepositoryRegressionTest",
     "data.SessionStoreTest",
-    "data.TreeOperationsRepositoryTest",
     "data.TriliumApiBranchIdsTest",
     "data.TriliumApiChallengeTest",
     "data.TriliumApiCoverageTest",
@@ -42,6 +57,8 @@ SUITE = SMOKE + [
     "diagrams.DiagramPackagesTest",
     "diagrams.DiagramResourcePolicyTest",
 ]
+MIN_OFFLINE = 212
+MIN_STATE = 136
 
 
 def run(*args, timeout=60, **kwargs):
@@ -54,22 +71,37 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--smoke", action="store_true", help="run just the Compose navigation tests")
     selection.add_argument("--class", dest="classes", action="append", help="relative class or class#method")
+    selection.add_argument("--parallel", action="store_true", help="split the full suite across two isolated instances")
     args = parser.parse_args()
     cli = shutil.which("android")
     adb = shutil.which("adb")
     if not cli or not adb:
         parser.error("add Android CLI and Android SDK platform-tools to PATH")
-    classes = args.classes or (SMOKE if args.smoke else SUITE)
-    minimum = len(classes) if args.classes else (22 if args.smoke else 247)
-    tests = ",".join(PACKAGE + "." + name for name in classes)
-    if not re.fullmatch(r"[a-zA-Z0-9_.,#]+", tests):
+    if args.classes and any(not re.fullmatch(r"[a-zA-Z0-9_.#]+", name) for name in args.classes):
         parser.error("invalid test name")
     if not args.no_build:
-        run("./gradlew", "-PdemoBuild=true", ":app:assembleDebug", ":app:assembleDebugAndroidTest",
+        run("./gradlew", "--configuration-cache", "-PdemoBuild=true", ":app:assembleDebug", ":app:assembleDebugAndroidTest",
             timeout=900, check=True)
     env = dict(os.environ, ANDROID_CLI_APKSIM="1", ADB_MDNS="0", ADB_MDNS_OPENSCREEN="0")
     prefix = [cli, "--no-metrics", "apksim", "--"]
     run(*prefix, "version", env=env, timeout=600, check=True)
+    if args.classes:
+        run_suite(prefix, adb, env, args.classes, len(args.classes))
+    elif args.smoke:
+        run_suite(prefix, adb, env, SMOKE, 22)
+    elif args.parallel:
+        run(adb, "start-server", env=env, check=True)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            offline = pool.submit(run_suite, prefix, adb, env, OFFLINE, MIN_OFFLINE)
+            state = pool.submit(run_suite, prefix, adb, env, STATE, MIN_STATE)
+            offline.result()
+            state.result()
+    else:
+        run_suite(prefix, adb, env, OFFLINE + STATE, MIN_OFFLINE + MIN_STATE)
+
+
+def run_suite(prefix, adb, env, classes, minimum):
+    tests = ",".join(PACKAGE + "." + name for name in classes)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])

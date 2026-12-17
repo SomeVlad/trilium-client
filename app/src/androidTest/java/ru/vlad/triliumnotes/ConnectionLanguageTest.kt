@@ -1,20 +1,16 @@
 package ru.vlad.triliumnotes
 
 import android.app.Application
-import android.os.Looper
 import androidx.lifecycle.ViewModelStore
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import java.io.File
 
-@RunWith(RobolectricTestRunner::class)
 class ConnectionLanguageTest {
+    @get:Rule val main = MainDispatcherRule()
     private lateinit var app: Application
     private val models = ViewModelStore()
     private var previousLanguage: String? = null
@@ -22,11 +18,11 @@ class ConnectionLanguageTest {
     private var createdSessionFixture = false
 
     @Before fun prepare() {
-        app = RuntimeEnvironment.getApplication()
+        app = testApplication
         previousLanguage = AppLanguage.preference(app)
-        AppLanguage.select(app, "ru")
         session = File(app.filesDir, "session.encrypted")
         check(!session.exists()) { "This test requires an empty synthetic application" }
+        AppLanguage.select(app, "ru")
     }
 
     @After fun clean() {
@@ -66,12 +62,7 @@ class ConnectionLanguageTest {
         assertArrayEquals(original, session.readBytes())
     }
 
-    private fun await(condition: () -> Boolean) {
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (!condition() && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
-        assertTrue("Connection state did not settle", condition())
+    private fun await(condition: () -> Boolean) = main.await(condition) {
+        "Connection state did not settle"
     }
 }

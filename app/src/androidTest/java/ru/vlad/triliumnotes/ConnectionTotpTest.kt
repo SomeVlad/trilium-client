@@ -1,7 +1,6 @@
 package ru.vlad.triliumnotes
 
 import android.app.Application
-import android.os.Looper
 import androidx.lifecycle.ViewModelStore
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -9,15 +8,12 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import java.io.File
 
-@RunWith(RobolectricTestRunner::class)
 class ConnectionTotpTest {
+    @get:Rule val main = MainDispatcherRule()
     private val server = MockWebServer()
     private val models = ViewModelStore()
     private lateinit var app: Application
@@ -25,9 +21,9 @@ class ConnectionTotpTest {
 
     @Before fun prepare() {
         server.start()
-        app = RuntimeEnvironment.getApplication()
-        check(!File(app.filesDir, "session.encrypted").exists())
+        app = testApplication
         previousLanguage = AppLanguage.preference(app)
+        check(!File(app.filesDir, "session.encrypted").exists())
         AppLanguage.select(app, "ru")
     }
 
@@ -91,12 +87,7 @@ class ConnectionTotpTest {
         assertEquals(1, server.requestCount)
     }
 
-    private fun await(condition: () -> Boolean) {
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (!condition() && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
-        assertTrue("Connection state did not settle", condition())
+    private fun await(condition: () -> Boolean) = main.await(condition) {
+        "Connection state did not settle"
     }
 }

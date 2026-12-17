@@ -9,9 +9,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import ru.vlad.triliumnotes.testApplication
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -22,7 +20,6 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Opt-in only: TRILIUM108_TEST_CONFIG (or the legacy TRILIUM107_TEST_CONFIG) points to a private synthetic fixture. */
-@RunWith(RobolectricTestRunner::class)
 class Trilium107LiveCompatibilityTest {
     @Test fun productionClientWorksWithDisposableTrilium107Or108() = runBlocking {
         val path = System.getenv("TRILIUM108_TEST_CONFIG") ?: System.getenv("TRILIUM107_TEST_CONFIG")
@@ -79,7 +76,7 @@ class Trilium107LiveCompatibilityTest {
         val trackedNotes = mutableListOf(childId, parentId, secondParentId)
         val temp = Files.createTempDirectory("trilium107-client-$suffix").toFile()
         val filesDir = File(temp, "files").apply { mkdirs() }
-        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        val context = object : ContextWrapper(testApplication) {
             override fun getFilesDir(): File = filesDir
         }
         var loginApi: TriliumApi? = null

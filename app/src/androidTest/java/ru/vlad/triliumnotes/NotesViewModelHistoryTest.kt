@@ -1,7 +1,6 @@
 package ru.vlad.triliumnotes
 
 import android.content.ContextWrapper
-import android.os.Looper
 import androidx.lifecycle.ViewModelStore
 import androidx.work.Configuration
 import androidx.work.testing.SynchronousExecutor
@@ -20,13 +19,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import ru.vlad.triliumnotes.data.NotesRepository
 import ru.vlad.triliumnotes.data.NotesServices
+import ru.vlad.triliumnotes.data.NotesServicesRule
 import ru.vlad.triliumnotes.data.RevisionDocument
 import ru.vlad.triliumnotes.data.TriliumApi
 import java.io.File
@@ -35,12 +32,11 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-@RunWith(RobolectricTestRunner::class)
 class NotesViewModelHistoryTest {
+    @get:Rule val main = MainDispatcherRule()
     private val server = MockWebServer()
     private val models = ViewModelStore()
-    private val singleton = NotesServices::class.java.getDeclaredField("instance").apply { isAccessible = true }
-    private var previousServices: Any? = null
+    @get:Rule val session = NotesServicesRule()
     private lateinit var directory: File
     private lateinit var services: NotesServices
     private lateinit var model: NotesViewModel
@@ -58,7 +54,7 @@ class NotesViewModelHistoryTest {
     private data class Snapshot(val title: String, val html: String, val description: String)
 
     @Before fun start() {
-        val application = RuntimeEnvironment.getApplication()
+        val application = testApplication
         directory = Files.createTempDirectory("notes-history-test").toFile()
         val context = object : ContextWrapper(application) { override fun getFilesDir(): File = directory }
         server.dispatcher = object : Dispatcher() {
@@ -104,11 +100,10 @@ class NotesViewModelHistoryTest {
         server.start()
         val url = server.url("/").toString()
         services = NotesServices(context, TriliumApi(url, "test-token"), url)
-        previousServices = singleton.get(null)
-        singleton.set(null, services)
+        session.install(services)
         WorkManagerTestInitHelper.initializeTestWorkManager(application, Configuration.Builder()
             .setExecutor(SynchronousExecutor()).setTaskExecutor(SynchronousExecutor()).build())
-        model = NotesViewModel(application)
+        model = NotesViewModel(application, hasNetwork = { true })
         models.put("notes", model)
         await { !model.state.value.loading }
         val document = runBlocking { services.repository.load(NOTE) }
@@ -119,8 +114,7 @@ class NotesViewModelHistoryTest {
     @After fun stop() {
         releaseRevision?.countDown()
         models.clear()
-        shadowOf(Looper.getMainLooper()).idle()
-        singleton.set(null, previousServices)
+        main.runCurrent()
         server.shutdown()
         directory.deleteRecursively()
     }
@@ -351,7 +345,7 @@ class NotesViewModelHistoryTest {
     }
 
     private fun reopenedRepository(): NotesRepository = NotesRepository(
-        object : ContextWrapper(RuntimeEnvironment.getApplication()) { override fun getFilesDir(): File = directory },
+        object : ContextWrapper(testApplication) { override fun getFilesDir(): File = directory },
         services.api)
 
     private fun noteMeta(): JSONObject = JSONObject().put("noteId", NOTE).put("title", remoteTitle)
@@ -381,13 +375,8 @@ class NotesViewModelHistoryTest {
         }
     }
 
-    private fun await(condition: () -> Boolean) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        while (!condition() && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
-        assertTrue("ViewModel did not reach the expected history state", condition())
+    private fun await(condition: () -> Boolean) = main.await(condition) {
+        "ViewModel did not reach the expected history state"
     }
 
     private companion object {

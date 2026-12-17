@@ -33,24 +33,32 @@ tasks.register("writeReleaseDependencyManifest") {
 
 val legalAssets = layout.buildDirectory.dir("generated/legalAssets")
 val generateLegalAssets = tasks.register("generateLegalAssets") {
+    val root = rootProject.projectDir
+    val notices = file("src/main/assets/editor/vendor/THIRD_PARTY_LICENSES.txt")
+    val directory = legalAssets.get().dir("licenses").asFile
+    // Capture only file paths and coordinates, never a Project or Configuration in doLast.
+    val artifacts = releaseRuntime.map { configuration ->
+        configuration.resolvedConfiguration.resolvedArtifacts
+            .sortedBy { "${it.moduleVersion.id}:${it.file.name}" }
+            .associate { it.file to it.moduleVersion.id.toString() }
+    }
     inputs.files(rootProject.files("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"))
     inputs.files(fileTree("src/main/assets/editor/vendor") { include("*LICENSE*", "NOTICE.txt", "COPYING.GPL") })
     inputs.files(fileTree("src/main/assets/diagrams/vendor") { include("*LICENSE*", "*NOTICE*") })
     inputs.files(releaseRuntime)
+    inputs.property("coordinates", artifacts.map { it.values.toList() })
     outputs.dir(legalAssets)
     doLast {
-        val directory = legalAssets.get().dir("licenses").asFile
         directory.deleteRecursively()
         directory.mkdirs()
         val index = mutableListOf<String>()
         for ((source, title) in mapOf("NOTICE" to "Авторские права и условия", "LICENSE" to "GNU GPL 3.0", "THIRD_PARTY_NOTICES.md" to "Сторонние компоненты")) {
-            rootProject.file(source).copyTo(directory.resolve("$source.txt"), overwrite = true)
+            root.resolve(source).copyTo(directory.resolve("$source.txt"), overwrite = true)
             index += "licenses/$source.txt\t$title"
         }
         val noticeCounts = mutableMapOf<String, Int>()
         val seenNotices = mutableSetOf<Pair<String, String>>()
-        for (artifact in releaseRuntime.get().resolvedConfiguration.resolvedArtifacts.sortedBy { "${it.moduleVersion.id}:${it.file.name}" }) {
-            val id = artifact.moduleVersion.id.toString()
+        for ((artifact, id) in artifacts.get()) {
             fun extract(input: java.io.InputStream, nested: Boolean = false) {
                 ZipInputStream(input).use { zip ->
                     var entry = zip.nextEntry
@@ -73,12 +81,12 @@ val generateLegalAssets = tasks.register("generateLegalAssets") {
                     }
                 }
             }
-            artifact.file.inputStream().use { extract(it) }
+            artifact.inputStream().use { extract(it) }
         }
         index += "editor/vendor/NOTICE.txt\tCKEditor — происхождение и изменения"
         index += "editor/vendor/LICENSE.md\tCKEditor — лицензии компонентов"
         index += "editor/vendor/COPYING.GPL\tCKEditor — GNU GPL"
-        if (file("src/main/assets/editor/vendor/THIRD_PARTY_LICENSES.txt").isFile)
+        if (notices.isFile)
             index += "editor/vendor/THIRD_PARTY_LICENSES.txt\tCKEditor — уведомления зависимостей"
         index += "diagrams/vendor/THIRD_PARTY_NOTICES.txt\tOffline diagrams — dependency notices"
         index += "diagrams/vendor/UPSTREAM_LICENSES.txt\tExcalidraw and local fonts — upstream licenses"
@@ -144,10 +152,6 @@ android {
 
     }
 
-    testOptions {
-        unitTests.isIncludeAndroidResources = true
-    }
-
     buildFeatures {
         buildConfig = true
         compose = true
@@ -210,11 +214,10 @@ dependencies {
     implementation("org.commonmark:commonmark-ext-gfm-strikethrough:0.30.0")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.16.1")
-    testImplementation("androidx.work:work-testing:2.11.2")
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    androidTestImplementation("androidx.work:work-testing:2.11.2")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.04.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

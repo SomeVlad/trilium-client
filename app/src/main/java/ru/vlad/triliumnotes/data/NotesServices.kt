@@ -2,6 +2,7 @@ package ru.vlad.triliumnotes.data
 
 import ru.vlad.triliumnotes.R
 import android.content.Context
+import android.os.SystemClock
 import android.content.ContextWrapper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,8 +22,9 @@ class NotesServices internal constructor(
     val api: TriliumApi,
     val serverUrl: String,
     val sessionId: String? = null,
+    elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
 ) {
-    val repository = NotesRepository(context, api)
+    val repository = NotesRepository(context, api, elapsedRealtime)
     val resources = NoteResources(context, api, serverUrl)
     val diagramPackages = DiagramPackages.get(context.applicationContext)
     val offline = OfflineSync(repository, api, resources, context, diagramPackages)

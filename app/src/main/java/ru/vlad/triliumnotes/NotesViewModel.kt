@@ -72,15 +72,17 @@ data class NotesScreenState(
     val librarySection: LibrarySection = LibrarySection.NOTES,
 )
 
-class NotesViewModel(application: Application,
+class NotesViewModel(
+    application: Application,
     private val services: NotesServices = NotesServices.get(application),
+    private val hasNetwork: () -> Boolean = { application.hasValidatedInternet() },
 ) : AndroidViewModel(application) {
     private fun text(id: Int) = AppLanguage.get(getApplication(), id)
     val serverUrl = services.serverUrl
     private val repository = services.repository
     private val resources = services.resources
     val offlineState = services.offline.state
-    private var networkAvailable = application.hasValidatedInternet()
+    private var networkAvailable = hasNetwork()
     private val mutable = MutableStateFlow(NotesScreenState(networkAvailable = networkAvailable))
     val state = mutable.asStateFlow()
     val syncState = repository.syncState
@@ -627,7 +629,7 @@ class NotesViewModel(application: Application,
     }
 
     fun appStarted() {
-        networkAvailable = getApplication<Application>().hasValidatedInternet()
+        networkAvailable = hasNetwork()
         mutable.update { it.copy(networkAvailable = networkAvailable) }
         NotesSyncScheduler.ensurePeriodic(getApplication())
         refreshAfterConnection()

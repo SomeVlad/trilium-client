@@ -1,6 +1,7 @@
 package ru.vlad.triliumnotes
 
 import android.content.ContentProvider
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
@@ -8,7 +9,6 @@ import android.content.Intent
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
-import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModelStore
@@ -31,18 +31,15 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowContentResolver
 import ru.vlad.triliumnotes.capture.CaptureInbox
 import ru.vlad.triliumnotes.capture.PendingCapture
 import ru.vlad.triliumnotes.data.LibrarySection
 import ru.vlad.triliumnotes.data.NoteSort
 import ru.vlad.triliumnotes.data.NotesRepository
 import ru.vlad.triliumnotes.data.NotesServices
+import ru.vlad.triliumnotes.data.NotesServicesRule
 import ru.vlad.triliumnotes.data.TriliumApi
 import ru.vlad.triliumnotes.ui.LibraryAction
 import java.io.File
@@ -55,15 +52,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Public ViewModel operations, backed by real durable repositories and a synthetic ETAPI server. */
-@RunWith(RobolectricTestRunner::class)
 class NotesViewModelFeaturesTest {
+    @get:Rule val main = MainDispatcherRule()
     private val server = MockWebServer()
     private val remote = FeatureServer()
     private val models = ViewModelStore()
     private val tasks = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val singleton = NotesServices::class.java.getDeclaredField("instance").apply { isAccessible = true }
-    private var previousServices: Any? = null
+    @get:Rule val session = NotesServicesRule()
     private val createdServices = mutableListOf<NotesServices>()
+    private lateinit var resolver: ContentResolver
     private lateinit var directory: File
     private lateinit var serviceContext: Context
     private lateinit var captureContext: Context
@@ -74,8 +71,7 @@ class NotesViewModelFeaturesTest {
     private val sharedUri = Uri.parse("content://synthetic.vm.capture.fixture/files/1")
 
     @Before fun start() {
-        val application = RuntimeEnvironment.getApplication()
-        previousServices = singleton.get(null)
+        val application = testApplication
         directory = Files.createTempDirectory("notes-vm-features").toFile()
         captureContext = filesContext("device")
         sharedFile = File(directory, "source.bin").apply { writeBytes(SHARED_BYTES) }
@@ -95,7 +91,7 @@ class NotesViewModelFeaturesTest {
         provider.attachInfo(application, android.content.pm.ProviderInfo().apply {
             authority = sharedUri.authority; exported = true; grantUriPermissions = true
         })
-        ShadowContentResolver.registerProviderInternal(sharedUri.authority, provider)
+        resolver = ContentResolver.wrap(provider)
         server.dispatcher = remote
         server.start()
         WorkManagerTestInitHelper.initializeTestWorkManager(application, Configuration.Builder()
@@ -117,8 +113,7 @@ class NotesViewModelFeaturesTest {
         tasks.cancel()
         models.clear()
         createdServices.forEach { it.api.close() }
-        shadowOf(Looper.getMainLooper()).idle()
-        singleton.set(null, previousServices)
+        main.runCurrent()
         server.shutdown()
         if (::directory.isInitialized) directory.deleteRecursively()
     }
@@ -189,7 +184,7 @@ class NotesViewModelFeaturesTest {
         assertNotEquals(originalAccount, model.accountId)
 
         model.saveCapture(inbox, checkpoint, "Wrong account title", "root", null)
-        shadowOf(Looper.getMainLooper()).idle()
+        main.runCurrent()
 
         assertFalse(model.state.value.operationBusy)
         assertNull(model.state.value.document)
@@ -322,7 +317,7 @@ class NotesViewModelFeaturesTest {
             services.libraryPreferences.toggleFavorite(BETA)
         }
         models.clear()
-        shadowOf(Looper.getMainLooper()).idle()
+        main.runCurrent()
         // Reproduce an older cache: loaded body metadata still says "leaf", while
         // its own children and a second branch already know that it is a folder.
         val cache = File(serviceContext.filesDir, "trilium-cache.json")
@@ -343,7 +338,7 @@ class NotesViewModelFeaturesTest {
         model.selectSection(LibrarySection.RECENT)
         assertEquals(listOf(ALPHA), model.collectionNotes().map { it.id })
         model.open(services.repository.cachedMeta(BETA)!!)
-        shadowOf(Looper.getMainLooper()).idle()
+        main.runCurrent()
         assertEquals(recent, model.libraryPreferences.value.recent)
         model.selectSection(LibrarySection.FAVORITES)
         assertEquals(setOf(FOLDER, BETA), model.collectionNotes().map { it.id }.toSet())
@@ -372,7 +367,7 @@ class NotesViewModelFeaturesTest {
             await { !model.state.value.loading && model.state.value.folders.last().id == id }
             model.openCurrentFolder()
             await { model.state.value.document?.note?.id == id }
-            shadowOf(Looper.getMainLooper()).idle()
+            main.runCurrent()
             assertTrue(model.libraryPreferences.value.recent.isEmpty())
             model.back()
             model.back()
@@ -499,17 +494,18 @@ class NotesViewModelFeaturesTest {
     private fun installModel(account: String = "account-a", url: String = server.url("/").toString(), beforeStart: (() -> Unit)? = null) {
         models.clear()
         if (::services.isInitialized) services.api.close()
-        shadowOf(Looper.getMainLooper()).idle()
+        main.runCurrent()
         serviceContext = filesContext(account)
         services = NotesServices(serviceContext, api(url, if (beforeStart == null) 2 else 15), url).also(createdServices::add)
-        singleton.set(null, services)
+        session.install(services)
         beforeStart?.invoke()
-        model = NotesViewModel(RuntimeEnvironment.getApplication(), services)
+        model = NotesViewModel(testApplication, services, hasNetwork = { true })
         models.put("features", model)
         await { !model.state.value.loading }
     }
-    private fun filesContext(name: String): Context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+    private fun filesContext(name: String): Context = object : ContextWrapper(testApplication) {
         override fun getFilesDir(): File = File(directory, name).apply { mkdirs() }
+        override fun getContentResolver(): ContentResolver = resolver
         override fun getApplicationContext(): Context = this
     }
     private fun api(url: String = server.url("/").toString(), readTimeoutSeconds: Long = 2) = TriliumApi(url, "synthetic-vm-feature-token",
@@ -524,19 +520,14 @@ class NotesViewModelFeaturesTest {
     }
     private fun textShare(text: String) = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     private fun occurrences(text: String, value: String) = Regex(Regex.escape(value)).findAll(text).count()
-    private fun await(condition: () -> Boolean) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
-        while (!condition() && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
+    private fun await(condition: () -> Boolean) = main.await(condition, timeoutSeconds = 8) {
         val checkpoints = File(serviceContext.filesDir, "attachment-uploads").listFiles().orEmpty().mapNotNull { folder ->
             runCatching { File(folder, "entry.json").takeIf { it.isFile }?.readText() }.getOrNull()
         }
-        assertTrue("ViewModel did not reach expected state: ${model.state.value}; sync=${model.syncState.value}; " +
+        "ViewModel did not reach expected state: ${model.state.value}; sync=${model.syncState.value}; " +
             "upload=${model.uploadState.value}; panel=${model.panelError.value}; uploadCheckpoints=$checkpoints; " +
             "createdNotes=${remote.noteCreates.get()}; createdAttachments=${remote.attachmentCreates.get()}; " +
-            "http=${remote.requests.toList().takeLast(30)}", condition())
+            "http=${remote.requests.toList().takeLast(30)}"
     }
 
     private class FeatureServer : Dispatcher() {

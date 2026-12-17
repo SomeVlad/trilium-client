@@ -24,17 +24,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.shadows.ShadowSystemClock
-import java.time.Duration
+import ru.vlad.triliumnotes.testApplication
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
-@RunWith(RobolectricTestRunner::class)
 class NotesRepositoryTest {
     private val server = MockWebServer()
     private lateinit var temp: File
@@ -44,7 +39,7 @@ class NotesRepositoryTest {
     @Before fun setUp() {
         temp = Files.createTempDirectory("trilium-repo-test").toFile()
         val files = File(temp, "files").apply { mkdirs() }
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        context = object : ContextWrapper(testApplication) {
             override fun getFilesDir(): File = files
         }
         server.dispatcher = fake
@@ -84,7 +79,8 @@ class NotesRepositoryTest {
     }
 
     @Test fun typingGateDefersOnlyItsNoteAndExpiresOnTheMonotonicDeadline() = runBlocking {
-        val repository = NotesRepository(context, api())
+        var now = 0L
+        val repository = NotesRepository(context, api()) { now }
         repository.load("noteAAAA")
         repository.holdDraftSync("noteAAAA")
         repository.saveDraft("noteAAAA", "Existing", "<p>Typed draft</p>")
@@ -94,10 +90,10 @@ class NotesRepositoryTest {
         assertFalse(repository.cachedNote(other.note.id)!!.pending)
         assertEquals("<p>original</p>", fake.html)
         repository.debounceDraftSync("noteAAAA", 1_200)
-        ShadowSystemClock.advanceBy(Duration.ofMillis(1_199))
+        now += 1_199
         assertEquals(1, repository.syncPending().pendingCount)
         assertEquals("<p>original</p>", fake.html)
-        ShadowSystemClock.advanceBy(Duration.ofMillis(1))
+        now += 1
 
         assertEquals(0, repository.syncPending().pendingCount)
         assertEquals("<p>Typed draft</p>", fake.html)

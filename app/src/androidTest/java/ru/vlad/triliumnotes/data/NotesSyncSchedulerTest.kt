@@ -19,33 +19,29 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import ru.vlad.triliumnotes.testApplication
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentLinkedQueue
 
-@RunWith(RobolectricTestRunner::class)
 class NotesSyncSchedulerTest {
     private lateinit var directory: File
     private lateinit var context: Context
     private lateinit var services: NotesServices
     private lateinit var manager: WorkManager
     private val runs = ConcurrentLinkedQueue<Run>()
-    private val singleton = NotesServices::class.java.getDeclaredField("instance").apply { isAccessible = true }
-    private var previousServices: Any? = null
+    @get:Rule val session = NotesServicesRule()
     private data class Run(val body: String?, val finish: CompletableDeferred<Unit> = CompletableDeferred())
 
     @Before fun start() {
         directory = Files.createTempDirectory("notes-scheduler-test").toFile()
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        context = object : ContextWrapper(testApplication) {
             override fun getFilesDir(): File = directory
         }
         services = NotesServices(context, TriliumApi("http://127.0.0.1:1", "test-token"), "http://127.0.0.1:1")
-        previousServices = singleton.get(null)
-        singleton.set(null, services)
+        session.install(services)
         val factory = object : WorkerFactory() {
             override fun createWorker(appContext: Context, workerClassName: String,
                 workerParameters: WorkerParameters): ListenableWorker? {
@@ -71,7 +67,6 @@ class NotesSyncSchedulerTest {
     @After fun stop() {
         runs.forEach { it.finish.complete(Unit) }
         manager.cancelAllWork().result.get()
-        singleton.set(null, previousServices)
         directory.deleteRecursively()
     }
 

@@ -1,8 +1,6 @@
 package ru.vlad.triliumnotes
 
-import android.content.Context
 import android.content.ContextWrapper
-import android.os.Looper
 import androidx.lifecycle.ViewModelStore
 import androidx.work.Configuration
 import androidx.work.testing.SynchronousExecutor
@@ -15,30 +13,26 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import ru.vlad.triliumnotes.data.NotesServices
+import ru.vlad.triliumnotes.data.NotesServicesRule
 import ru.vlad.triliumnotes.data.TriliumApi
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
-@RunWith(RobolectricTestRunner::class)
 class NotesViewModelNewNoteTest {
+    @get:Rule val main = MainDispatcherRule()
     private val server = MockWebServer()
     private val models = ViewModelStore()
-    private val singleton = NotesServices::class.java.getDeclaredField("instance").apply { isAccessible = true }
+    @get:Rule val session = NotesServicesRule()
     private val remote = ConcurrentHashMap<String, JSONObject>()
-    private var previousServices: Any? = null
     private lateinit var directory: File
     private lateinit var model: NotesViewModel
 
     @Before fun start() {
-        val application = RuntimeEnvironment.getApplication()
+        val application = testApplication
         directory = Files.createTempDirectory("notes-new-note-test").toFile()
         val context = object : ContextWrapper(application) { override fun getFilesDir(): File = directory }
         server.dispatcher = object : Dispatcher() {
@@ -61,19 +55,17 @@ class NotesViewModelNewNoteTest {
         }
         server.start()
         val url = server.url("/").toString()
-        previousServices = singleton.get(null)
-        singleton.set(null, NotesServices(context, TriliumApi(url, "test-token"), url))
+        session.install(NotesServices(context, TriliumApi(url, "test-token"), url))
         WorkManagerTestInitHelper.initializeTestWorkManager(application, Configuration.Builder()
             .setExecutor(SynchronousExecutor()).setTaskExecutor(SynchronousExecutor()).build())
-        model = NotesViewModel(application)
+        model = NotesViewModel(application, hasNetwork = { true })
         models.put("notes", model)
         await { !model.state.value.loading }
     }
 
     @After fun stop() {
         models.clear()
-        shadowOf(Looper.getMainLooper()).idle()
-        singleton.set(null, previousServices)
+        main.runCurrent()
         server.shutdown()
         directory.deleteRecursively()
     }
@@ -137,12 +129,7 @@ class NotesViewModelNewNoteTest {
         .put("title", note.getString("title")).put("type", note.optString("type", "text")).put("mime", "text/html")
         .put("parentNoteIds", org.json.JSONArray().put("root")).put("childBranchIds", org.json.JSONArray())
 
-    private fun await(condition: () -> Boolean) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        while (!condition() && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
-        assertTrue("ViewModel did not reach the expected state", condition())
+    private fun await(condition: () -> Boolean) = main.await(condition) {
+        "ViewModel did not reach the expected state"
     }
 }

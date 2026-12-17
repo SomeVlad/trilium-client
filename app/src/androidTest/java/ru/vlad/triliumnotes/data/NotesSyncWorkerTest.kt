@@ -27,10 +27,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import ru.vlad.triliumnotes.testApplication
 import java.io.File
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
@@ -45,15 +44,13 @@ import ru.vlad.triliumnotes.diagrams.DiagramPackages
 import ru.vlad.triliumnotes.diagrams.DiagramPackageSpec
 import okio.Buffer
 
-@RunWith(RobolectricTestRunner::class)
 class NotesSyncWorkerTest {
     private val server = MockWebServer()
     private lateinit var directory: File
     private lateinit var context: Context
     private lateinit var services: NotesServices
     private lateinit var factory: WorkerFactory
-    private val singleton = NotesServices::class.java.getDeclaredField("instance").apply { isAccessible = true }
-    private var previousServices: Any? = null
+    @get:Rule val session = NotesServicesRule()
     @Volatile private var unavailable = false
     @Volatile private var draftDuringAttachments = false
     @Volatile private var includeChild = false
@@ -69,10 +66,9 @@ class NotesSyncWorkerTest {
     private var releaseChildAttachments: CountDownLatch? = null
 
     @Before fun start() {
-        previousServices = singleton.get(null)
-        singleton.set(null, null)
+        session.install(null)
         directory = Files.createTempDirectory("notes-worker-test").toFile()
-        context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        context = object : ContextWrapper(testApplication) {
             override fun getFilesDir(): File = directory
         }
         server.dispatcher = object : Dispatcher() {
@@ -111,7 +107,7 @@ class NotesSyncWorkerTest {
         server.start()
         val url = server.url("/").toString()
         services = NotesServices(context, TriliumApi(url, "test-token"), url)
-        singleton.set(null, services)
+        session.install(services)
         factory = object : WorkerFactory() {
             override fun createWorker(appContext: Context, workerClassName: String,
                 workerParameters: WorkerParameters): ListenableWorker? {
@@ -123,7 +119,6 @@ class NotesSyncWorkerTest {
     }
 
     @After fun stop() {
-        singleton.set(null, previousServices)
         releaseChildAttachments?.countDown()
         server.shutdown()
         directory.deleteRecursively()
@@ -429,7 +424,7 @@ class NotesSyncWorkerTest {
     }
 
     @Test fun foregroundAndBackgroundLookupsShareOneRepository() {
-        val app = RuntimeEnvironment.getApplication()
+        val app = testApplication
         val first = NotesServices.get(app)
         val second = NotesServices.get(ContextWrapper(app))
         assertSame(first, second)

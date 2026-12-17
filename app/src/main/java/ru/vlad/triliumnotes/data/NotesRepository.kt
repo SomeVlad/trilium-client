@@ -35,7 +35,11 @@ data class SyncState(
 
 data class SearchResult(val notes: List<NoteMeta>, val fromCache: Boolean = false)
 
-class NotesRepository(private val context: Context, private val api: TriliumApi) {
+class NotesRepository(
+    private val context: Context,
+    private val api: TriliumApi,
+    private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
+) {
     private fun text(id: Int, vararg args: Any) = AppLanguage.get(context, id, *args)
     private val file = AtomicFile(File(context.filesDir, "trilium-cache.json"))
     private val offlineMarker = File(context.filesDir, "offline-copy-complete")
@@ -85,11 +89,11 @@ class NotesRepository(private val context: Context, private val api: TriliumApi)
     private val draftSyncDeadlines = ConcurrentHashMap<String, Long>()
     internal fun holdDraftSync(noteId: String) { draftSyncDeadlines[noteId] = Long.MAX_VALUE }
     internal fun debounceDraftSync(noteId: String, delayMillis: Long) {
-        draftSyncDeadlines[noteId] = SystemClock.elapsedRealtime() + delayMillis
+        draftSyncDeadlines[noteId] = elapsedRealtime() + delayMillis
     }
     internal fun releaseDraftSync(noteId: String) { draftSyncDeadlines.remove(noteId) }
     private fun draftSyncReady(noteId: String): Boolean =
-        SystemClock.elapsedRealtime() >= (draftSyncDeadlines[noteId] ?: 0L)
+        elapsedRealtime() >= (draftSyncDeadlines[noteId] ?: 0L)
 
     fun cachedChildren(parentId: String): List<TreeItem>? {
         val snapshot = store
