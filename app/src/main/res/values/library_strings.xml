@@ -24,7 +24,6 @@
     <string name="library_unpin">"Открепить"</string>
     <string name="library_pinned">"Закреплено вверху"</string>
     <string name="library_actions">"Действия со списком"</string>
-    <string name="library_note_actions">"Действия с заметкой"</string>
     <string name="library_trash">"Корзина"</string>
     <string name="library_trash_empty">"Корзина пуста"</string>
     <string name="library_restore">"Восстановить"</string>
@@ -42,13 +41,9 @@
     <string name="diff_compare">"Сравнить с текущей"</string>
     <string name="diff_preview">"Просмотр"</string>
     <string name="diff_direction">"Изменения от выбранной версии к текущей"</string>
-    <string name="diff_added">"Добавлено"</string>
-    <string name="diff_removed">"Удалено"</string>
     <string name="diff_unchanged">"Текст совпадает"</string>
     <string name="diff_formatting">"Текст совпадает; отличаются оформление или разметка."</string>
     <string name="diff_too_large">"Текст слишком большой для сравнения на телефоне. Откройте версии по отдельности."</string>
-    <string name="diff_current_missing">"Текущая заметка ещё не загружена"</string>
-    <string name="library_links">"Связанные заметки"</string>
     <string name="msg_library_partial">"Выполнено: %1$d из %2$d. Остальные заметки не изменены."</string>
     <string name="library_restore_queued">"Ожидает синхронизации"</string>
 </resources>

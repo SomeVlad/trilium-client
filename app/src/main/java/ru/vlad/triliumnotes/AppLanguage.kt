@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.annotation.StringRes
+import androidx.core.content.edit
 import ru.vlad.triliumnotes.capture.QuickNoteWidget
 import java.util.Locale
 
@@ -56,7 +57,7 @@ object AppLanguage {
             select(context, old)
             if (preference(context) != old) return
         }
-        prefs.edit().remove("language").apply()
+        prefs.edit { remove("language") }
     }
 
     fun select(context: Context, language: String?) {

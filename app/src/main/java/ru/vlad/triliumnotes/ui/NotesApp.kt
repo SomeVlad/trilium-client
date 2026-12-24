@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.vlad.triliumnotes.Folder
 import ru.vlad.triliumnotes.NotesScreenState
@@ -145,7 +146,7 @@ fun NotesApp(model: NotesViewModel, onConnectionSettings: () -> Unit = {},
             attachmentUrl = value
             return
         }
-        val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return
+        val uri = runCatching { value.toUri() }.getOrNull() ?: return
         val scheme = uri.scheme?.lowercase()
         if (scheme !in setOf("http", "https", "mailto", "tel")) return
         val action = when (scheme) {
@@ -223,7 +224,7 @@ fun NotesApp(model: NotesViewModel, onConnectionSettings: () -> Unit = {},
     attachmentUrl?.let { url ->
         val target = resolveResourceTarget(url, model.serverUrl)
         if (target != null) {
-            val name = Uri.decode(Uri.parse(url).path.orEmpty().substringAfterLast('/'))
+            val name = Uri.decode(url.toUri().path.orEmpty().substringAfterLast('/'))
                 .takeUnless { it.isBlank() || it == "download" || it == "content" } ?: AppLanguage.get(context, R.string.attachment)
             val note = NoteMeta(target.id, name, "file", "application/octet-stream", false, null, null, emptyList())
             Dialog(onDismissRequest = { attachmentUrl = null },
@@ -959,9 +960,11 @@ internal fun EditorScreen(
                     document.remoteMissing -> R.string.conflict_remote_missing
                     else -> R.string.conflict_remote_changed
                 }),
-                    stringResource(R.string.save_copy),
-                    if (state.operationBusy || flushing || state.localWritePending || state.protectedEditorId == document.note.id)
-                        null else ({ finishEditing(onKeepConflictAsCopy) }), Modifier.padding(horizontal = 20.dp))
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    action = stringResource(R.string.save_copy),
+                    onRetry = if (state.operationBusy || flushing || state.localWritePending || state.protectedEditorId == document.note.id)
+                        null else ({ finishEditing(onKeepConflictAsCopy) }),
+                )
             }
             state.error?.takeUnless { editing && localSaveFailed }?.let {
                 MessageCard(it, action = stringResource(R.string.retry_save),
@@ -1149,8 +1152,10 @@ private fun SpecialNoteContent(note: NoteMeta, source: String, onOpenLink: (Stri
 
 @Composable
 private fun MessageCard(
-    message: String, action: String? = null, onRetry: (() -> Unit)? = null,
+    message: String,
     modifier: Modifier = Modifier,
+    action: String? = null,
+    onRetry: (() -> Unit)? = null,
 ) {
     Surface(modifier.fillMaxWidth().padding(vertical = 9.dp), shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant) {

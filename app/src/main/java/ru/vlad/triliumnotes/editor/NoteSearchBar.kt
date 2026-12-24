@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,10 +37,10 @@ import ru.vlad.triliumnotes.R
 @Stable
 class NoteSearchState {
     var query by mutableStateOf("")
-    var matchCount by mutableStateOf(0)
+    var matchCount by mutableIntStateOf(0)
         private set
     /** Zero based; -1 when there are no results. */
-    var currentMatch by mutableStateOf(-1)
+    var currentMatch by mutableIntStateOf(-1)
         private set
     internal var navigation: ((Boolean) -> Unit)? = null
 

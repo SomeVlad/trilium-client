@@ -17,7 +17,6 @@
     <string name="connecting">"Подключение…"</string>
     <string name="connect">"Подключиться"</string>
     <string name="reset_connection">"Сбросить подключение"</string>
-    <string name="connection">"Подключение"</string>
     <string name="back">"Назад"</string>
     <string name="trilium_server">"Сервер Trilium"</string>
     <string name="disconnect_help">"При выходе локальные заметки останутся на телефоне. Войдите на тот же сервер, чтобы продолжить работу."</string>
@@ -116,7 +115,6 @@
     <string name="kind_special">"Специальная заметка"</string>
     <string name="open_child_notes">"Открыть вложенные заметки"</string>
     <string name="untitled">"Без названия"</string>
-    <string name="attachment_not_loaded">"Файл пока не загружен"</string>
     <string name="not_saved">"Не сохранено"</string>
     <string name="saving">"Сохраняю…"</string>
     <string name="another_version">"Есть другая версия"</string>
@@ -132,9 +130,6 @@
     <string name="save_copy">"Сохранить копию"</string>
     <string name="diagram_source">"Исходный текст диаграммы"</string>
     <string name="delete">"Удалить"</string>
-    <string name="delete_all_folders">"Заметка будет удалена из всех папок."</string>
-    <string name="delete_children">" Вложенные заметки тоже будут удалены, кроме тех, что находятся и в других папках."</string>
-    <string name="delete_sync_message">" Удаление отправится на сервер при подключении."</string>
     <string name="protected_note_help">"Чтобы прочитать эту заметку, откройте её в Trilium и разблокируйте."</string>
     <string name="special_section_help">"Этот раздел доступен в Trilium."</string>
     <string name="special_note_help">"Визуальный просмотр этого типа заметки пока недоступен в приложении. Заметку можно открыть в Trilium."</string>
@@ -160,7 +155,6 @@
     <string name="child_count">"Вложенных: %1$d"</string>
     <string name="child_count_protected">"Вложенных: %1$d · Защищено"</string>
     <string name="note_actions">"Действия с заметкой «%1$s»"</string>
-    <string name="delete_title">"Удалить «%1$s»?"</string>
     <string name="legacy_message">"На телефоне найдена прежняя локальная копия. Это данные сервера %1$s? Перенос разрешит их синхронизацию. Уже загруженная копия этого сервера будет заменена, если в ней нет неотправленных правок."</string>
     <string name="legacy_pending">"Не отправлено изменений: %1$d."</string>
     <string name="notes">Заметки</string>

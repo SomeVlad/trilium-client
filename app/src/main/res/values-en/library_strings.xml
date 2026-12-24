@@ -24,7 +24,6 @@
     <string name="library_unpin">"Unpin"</string>
     <string name="library_pinned">"Pinned to top"</string>
     <string name="library_actions">"List actions"</string>
-    <string name="library_note_actions">"Note actions"</string>
     <string name="library_trash">"Trash"</string>
     <string name="library_trash_empty">"Trash is empty"</string>
     <string name="library_restore">"Restore"</string>
@@ -42,13 +41,9 @@
     <string name="diff_compare">"Compare with current"</string>
     <string name="diff_preview">"Preview"</string>
     <string name="diff_direction">"Changes from the selected version to the current note"</string>
-    <string name="diff_added">"Added"</string>
-    <string name="diff_removed">"Removed"</string>
     <string name="diff_unchanged">"Text is unchanged"</string>
     <string name="diff_formatting">"The text is unchanged; formatting or markup differs."</string>
     <string name="diff_too_large">"This text is too large to compare on this device. View the versions separately."</string>
-    <string name="diff_current_missing">"The current note has not been loaded yet"</string>
-    <string name="library_links">"Linked notes"</string>
     <string name="msg_library_partial">"Completed %1$d of %2$d. The remaining notes were not changed."</string>
     <string name="library_restore_queued">"Waiting to sync"</string>
 </resources>

@@ -12,7 +12,6 @@
     <string name="history_preview_unavailable">"This version cannot be previewed in the app."</string>
     <string name="history_load_error">"Could not load version history. Check your connection and retry."</string>
     <string name="history_unavailable">"This server does not provide version history through ETAPI. Check the Trilium version."</string>
-    <string name="history_protected">"Protected versions are unavailable through ETAPI."</string>
     <string name="history_save_error">"Could not save the current version. Changes are saved on your phone; retry after syncing."</string>
     <string name="history_restore_error">"Could not restore the version. The note’s current content has been preserved."</string>
     <string name="history_sync_first">"Send the current changes to the server first. You can restore a version after syncing."</string>

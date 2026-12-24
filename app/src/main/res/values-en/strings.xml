@@ -17,7 +17,6 @@
     <string name="connecting">"Connecting…"</string>
     <string name="connect">"Connect"</string>
     <string name="reset_connection">"Reset connection"</string>
-    <string name="connection">"Connection"</string>
     <string name="back">"Back"</string>
     <string name="trilium_server">"Trilium server"</string>
     <string name="disconnect_help">"Local notes will stay on your phone after signing out. Sign in to the same server to continue."</string>
@@ -116,7 +115,6 @@
     <string name="kind_special">"Special note"</string>
     <string name="open_child_notes">"Open child notes"</string>
     <string name="untitled">"Untitled"</string>
-    <string name="attachment_not_loaded">"File has not been downloaded yet"</string>
     <string name="not_saved">"Not saved"</string>
     <string name="saving">"Saving…"</string>
     <string name="another_version">"Another version exists"</string>
@@ -132,9 +130,6 @@
     <string name="save_copy">"Save copy"</string>
     <string name="diagram_source">"Diagram source"</string>
     <string name="delete">"Delete"</string>
-    <string name="delete_all_folders">"The note will be deleted from all folders."</string>
-    <string name="delete_children">" Child notes will also be deleted, except those that also belong to other folders."</string>
-    <string name="delete_sync_message">" The deletion will be sent to the server when connected."</string>
     <string name="protected_note_help">"To read this note, open it in Trilium and unlock it."</string>
     <string name="special_section_help">"This section is available in Trilium."</string>
     <string name="special_note_help">"This note type cannot be displayed visually in the app yet. You can open it in Trilium."</string>
@@ -160,7 +155,6 @@
     <string name="child_count">"Child notes: %1$d"</string>
     <string name="child_count_protected">"Child notes: %1$d · Protected"</string>
     <string name="note_actions">"Actions for note “%1$s”"</string>
-    <string name="delete_title">"Delete “%1$s”?"</string>
     <string name="legacy_message">"An earlier local copy was found on this phone. Does it belong to server %1$s? Importing it will allow it to sync. Any existing downloaded copy of this server will be replaced if it has no unsent changes."</string>
     <string name="legacy_pending">"Unsent changes: %1$d."</string>
     <string name="notes">Notes</string>

@@ -5,7 +5,6 @@
     <string name="editor_backlinks">Обратные ссылки</string>
     <string name="editor_no_backlinks">Среди сохранённых на устройстве заметок обратных ссылок нет.</string>
     <string name="editor_attach_camera">Снять фото</string>
-    <string name="editor_attachment_pending">Загрузка вложения…</string>
     <string name="editor_attachments">Вложения</string>
     <string name="editor_no_attachments">Вложений нет</string>
     <string name="editor_rename_attachment">Переименовать</string>

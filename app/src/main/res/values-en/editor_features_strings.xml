@@ -5,7 +5,6 @@
     <string name="editor_backlinks">Backlinks</string>
     <string name="editor_no_backlinks">No backlinks in notes saved on this device.</string>
     <string name="editor_attach_camera">Take photo</string>
-    <string name="editor_attachment_pending">Uploading attachment…</string>
     <string name="editor_attachments">Attachments</string>
     <string name="editor_no_attachments">No attachments</string>
     <string name="editor_rename_attachment">Rename</string>

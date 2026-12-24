@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -325,7 +326,7 @@ private fun PdfAttachment(attachment: CachedAttachment) {
                             check(!closed)
                             renderer.openPage(index).use { page ->
                                 val height = (width.toLong() * page.height / page.width).coerceIn(1, 8192).toInt()
-                                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                                createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
                                     it.eraseColor(android.graphics.Color.WHITE)
                                     page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                 }

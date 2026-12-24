@@ -142,6 +142,9 @@ android {
     namespace = "ru.vlad.triliumnotes"
     compileSdk = 36
 
+    // Both translations must be installed for offline language changes.
+    bundle.language.enableSplit = false
+
     defaultConfig {
         applicationId = "ru.vlad.triliumnotes"
         minSdk = 36

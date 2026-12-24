@@ -12,7 +12,6 @@
     <string name="history_preview_unavailable">"Эту версию нельзя просмотреть в приложении."</string>
     <string name="history_load_error">"Не удалось загрузить историю. Проверьте подключение и повторите."</string>
     <string name="history_unavailable">"Сервер не предоставляет историю через ETAPI. Проверьте версию Trilium."</string>
-    <string name="history_protected">"Защищённые версии недоступны через ETAPI."</string>
     <string name="history_save_error">"Не удалось сохранить текущую версию. Изменения сохранены на телефоне; повторите после синхронизации."</string>
     <string name="history_restore_error">"Не удалось восстановить версию. Текущее содержимое заметки сохранено."</string>
     <string name="history_sync_first">"Сначала отправьте текущие изменения на сервер. После синхронизации можно восстановить версию."</string>
